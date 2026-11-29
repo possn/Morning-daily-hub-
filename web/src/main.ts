@@ -1,13 +1,15 @@
 import "./styles.css";
 import type { Brief, CalEvent, EmailItem, Reading, ReplyItem, TaskItem, Weather } from "./types";
-import { addTask, callFn, clearCache, updateTask, enablePush, shortcutUrl, fetchSnapshot, isDemo, pushState, readCache, sb, syncPush, type Snapshot } from "./data";
+import { addTask, callFn, clearCache, updateTask, enablePush, shortcutUrl, fetchSnapshot, isDemo, pushState, readCache, sb, syncPush, shopAdd, shopClear, shopList, shopToggle, shoppingUrl, type Snapshot } from "./data";
+import { shopCard, type ShopItem } from "./shopping";
+import { findConflicts, type Conflict } from "./conflicts";
 import { sunPhase, sunTimes } from "./sun";
 import { ICON, pickHighlights, type Highlight } from "./highlights";
 
 const app = document.getElementById("app")!;
 const LOCALE = "pt-PT";
 
-type View = "hoje" | "calendario";
+type View = "hoje" | "compras" | "calendario";
 const state: {
   view: View;
   selected: string; // YYYY-MM-DD
@@ -16,11 +18,13 @@ const state: {
   loading: boolean;
   error: string | null;
   menu: boolean; // menu lateral aberto (no telemóvel)
+  shop: ShopItem[] | null; // lista de compras (null = ainda não carregada)
 } = {
   view: (localStorageGet("dh:view") as View) || "hoje",
   selected: ymd(new Date()),
   month: ymd(new Date()).slice(0, 7),
   menu: false,
+  shop: null,
   snap: readCache(),
   loading: false,
   error: null,
@@ -153,6 +157,7 @@ function segmented(): string {
   return `
     <div class="segmented" role="tablist">
       <button role="tab" data-view="hoje" aria-selected="${state.view === "hoje"}">Hoje</button>
+      <button role="tab" data-view="compras" aria-selected="${state.view === "compras"}">Compras${shopOpen() ? ` <span class="seg-n">${shopOpen()}</span>` : ""}</button>
       <button role="tab" data-view="calendario" aria-selected="${state.view === "calendario"}">Calendário</button>
     </div>`;
 }
@@ -210,9 +215,10 @@ function agenda(date: string, title?: string): string {
   const dt = new Date(`${date}T12:00:00`);
   const label = title ?? cap(dt.toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long" }));
   const nowMs = Date.now();
+  const maps = date === ymd(new Date()) && showTraffic() ? `<a class="chip" href="${HOSPITAL_ROUTE}" target="_blank" rel="noopener">🚗 Trânsito</a>` : "";
   return `
     <section class="card">
-      <h2>${esc(label)}</h2>
+      <div class="card-head"><h2>${esc(label)}</h2>${maps}</div>
       ${
         ev.length === 0
           ? `<p class="empty">Nada marcado. Dia livre.</p>`
@@ -391,33 +397,11 @@ function readingsCard(items: Reading[] | undefined): string {
 // ---------- trânsito até ao hospital ----------
 // Só a ligação para o Google Maps, que já mostra o tempo com trânsito (sem chaves nem localização na app).
 
-/** Próximo compromisso no hospital hoje (escala ou calendário do hospital), ainda por começar. */
-function nextHospital(): CalEvent | undefined {
-  const now = Date.now();
-  const today = ymd(new Date());
-  return allEvents().find(
-    (e) => (e.source === "outlook" || e.source === "escala") && !e.allDay && e.start.slice(0, 10) === today && Date.parse(e.start) > now,
-  );
-}
-
 function showTraffic(): boolean {
   const day = new Date().getDay();
   const today = ymd(new Date());
   const hospitalToday = eventsOn(today).some((e) => e.source === "outlook" || e.source === "escala");
   return (day >= 1 && day <= 5 && new Date().getHours() < 20) || hospitalToday;
-}
-
-function trafficCard(): string {
-  if (!showTraffic()) return "";
-  const next = nextHospital();
-  return `
-    <section class="card traffic">
-      <div class="traffic-ico" aria-hidden="true">🚗</div>
-      <div class="traffic-body">
-        <p><a class="link" href="${HOSPITAL_ROUTE}" target="_blank" rel="noopener">Ver o tempo até ao hospital no Maps</a></p>
-        ${next ? `<p class="muted">Próximo no hospital: ${esc(time(next.start))} · ${esc(next.title)}</p>` : ""}
-      </div>
-    </section>`;
 }
 
 // ---------- destaques dos próximos dias ----------
@@ -440,7 +424,7 @@ function dayLabel(d: string): string {
 }
 
 function highlightsCard(): string {
-  const list = highlights().slice(0, 8);
+  const list = highlights().slice(0, 6);
   if (!list.length) return "";
   const today = ymd(new Date());
   return `
@@ -533,6 +517,73 @@ function escalaCard(): string {
     </section>`;
 }
 
+// ---------- conflitos: os dois de banco ao mesmo tempo ----------
+const localHm = (iso: string) => {
+  const d = new Date(iso);
+  return `${ymd(d)}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+
+function conflicts(days = 14): Conflict[] {
+  const today = ymd(new Date());
+  const family = allEvents()
+    .filter((e) => !e.allDay && /fam[ií]l/i.test(e.calendar ?? ""))
+    .map((e) => ({ title: e.title, start: localHm(e.start), end: localHm(e.end) }));
+  return findConflicts(bancos(), family, today, addDays(today, days));
+}
+
+function conflictCard(): string {
+  const list = conflicts(14);
+  if (!list.length) return "";
+  return `
+    <section class="card alert">
+      <p class="alert-title">⚠️ ${list.length === 1 ? "Os dois de banco" : `Os dois de banco em ${list.length} dias`}</p>
+      <ul class="alert-list">${list
+        .slice(0, 3)
+        .map(
+          (c) => `<li><b>${esc(dayLabel(c.date))}</b> · tu ${KIND[c.p]}, Michele ${KIND[c.m]} · ${esc(c.start.slice(11))}–${esc(c.end.slice(11))}${
+            c.events.length ? `<span class="muted"> · ${esc(c.events.join(", "))}</span>` : ""
+          }</li>`,
+        )
+        .join("")}</ul>
+    </section>`;
+}
+
+// Secções secundárias recolhidas (abre-se com um toque); lembra-se do que está aberto.
+const foldOpen = new Set<string>(JSON.parse(localStorageGet("dh:folds") ?? "[]") as string[]);
+function fold(key: string, html: string): string {
+  if (!html) return "";
+  return html
+    .replace(/<section class="card">\s*<h2>([\s\S]*?)<\/h2>/, `<details class="card fold" data-fold="${key}"${foldOpen.has(key) ? " open" : ""}><summary><h2>$1</h2></summary>`)
+    .replace(/<\/section>\s*$/, "</details>");
+}
+
+// ---------- lista de compras ----------
+const shopOpen = () => (state.shop ?? []).filter((i) => !i.done_at).length;
+let shopMsg = "";
+let shareMsg = "";
+
+async function loadShop() {
+  const items = await shopList();
+  if (items) state.shop = items;
+  else shopMsg = "Não consegui carregar a lista.";
+  renderMain();
+}
+
+function shopView(): string {
+  if (!state.shop) return `<section class="card"><p class="empty">${esc(shopMsg || "A carregar…")}</p></section>`;
+  return `
+    ${shopCard(state.shop, "P", shopMsg)}
+    ${
+      isDemo
+        ? ""
+        : `<section class="card share">
+      <p>A Michele pode ver e acrescentar coisas à lista no telemóvel dela, sem conta.</p>
+      <p class="act"><button class="primary" data-action="shop-share">Partilhar com a Michele</button></p>
+      ${shareMsg ? `<p class="muted small">${esc(shareMsg)}</p>` : ""}
+    </section>`
+    }`;
+}
+
 // ---------- faixas do dia ----------
 // A agenda vem sempre primeiro; o resto muda com a hora: à tarde as tarefas rápidas,
 // ao fim do dia o que ficou por responder, ao fim de semana a vista pessoal.
@@ -548,13 +599,6 @@ function faixaDoDia(d = new Date()): Faixa {
   return "fecho";
 }
 
-const FAIXA_TEXTO: Record<Faixa, string> = {
-  manha: "Manhã: agenda e escala primeiro.",
-  tarde: "Tarde: agenda, depois tarefas rápidas e emails.",
-  fecho: "Fim do dia: o dia de amanhã e o que ficou por responder.",
-  "fim-de-semana": "Fim de semana: a tua vista pessoal.",
-  vespera: "Domingo à noite: a preparação da semana.",
-};
 
 // As tuas tarefas (guardadas na app) primeiro, por prazo; depois as do Notion/Obsidian vindas do brief.
 function allTasks(): TaskItem[] {
@@ -697,14 +741,15 @@ function sideMenu(): string {
     <nav class="side${state.menu ? " open" : ""}" aria-label="Menu">
       <p class="side-brand">Daily Hub</p>
       ${item('data-view="hoje"', "☀️", "Hoje", "", state.view === "hoje")}
+      ${item('data-view="compras"', "🛒", "Compras", shopOpen() ? `<span class="count">${shopOpen()}</span>` : "", state.view === "compras")}
       ${item('data-view="calendario"', "🗓️", "Calendário", "", state.view === "calendario")}
       <p class="side-sec">Secções</p>
       ${item('data-goto="agenda"', "🕘", "Agenda")}
-      ${item('data-goto="resumo"', "✨", "Resumo")}
       ${item('data-goto="emails"', "✉️", "Emails", n(b ? [...b.emails.map((m) => threadOf(m.link)), ...(b.toReply ?? []).map((r) => r.id)].filter((v, i, a) => !v || a.indexOf(v) === i) : undefined))}
       ${item('data-goto="tarefas"', "✅", "Tarefas", n(allTasks()))}
       ${item('data-goto="escala"', "🏥", "Escala")}
       ${b?.readings?.length ? item('data-goto="leituras"', "📚", "Leituras", n(b.readings)) : ""}
+      ${b?.summary ? item('data-goto="resumo"', "✨", "Resumo") : ""}
       ${
         isDemo
           ? ""
@@ -728,32 +773,24 @@ function renderMain() {
     // Ao fim do dia (e domingo à noite) o dia em foco passa a ser amanhã, a não ser que escolhas outro.
     const prepara = faixa === "fecho" || faixa === "vespera";
     const dia = prepara && state.selected === hoje ? addDays(hoje, 1) : state.selected;
-    const titulo = dia === hoje ? "Agenda de hoje" : dia === addDays(hoje, 1) ? "Amanhã" : undefined;
-    const c = {
-      agenda: agenda(dia, titulo),
-      resumo: b ? summaryCard(b) : "",
-      emails: b ? emailsCard(b.emails, b.toReply) : "",
-      tarefas: tasksCard(allTasks()),
-      leituras: b ? readingsCard(b.readings) : "",
-      escala: escalaCard(),
-    };
-    const ordem: Record<Faixa, (keyof typeof c)[]> = {
-      manha: ["agenda", "tarefas", "escala", "emails", "resumo", "leituras"],
-      tarde: ["agenda", "tarefas", "escala", "emails", "resumo", "leituras"],
-      fecho: ["agenda", "tarefas", "escala", "emails", "resumo", "leituras"],
-      "fim-de-semana": ["agenda", "tarefas", "escala", "leituras", "resumo", "emails"],
-      vespera: ["agenda", "tarefas", "escala", "leituras", "resumo", "emails"],
-    };
+    const titulo = dia === hoje ? "Hoje" : dia === addDays(hoje, 1) ? "Amanhã" : undefined;
+    // O essencial à vista; o resto recolhido, a um toque.
+    const sec = (k: string, html: string) => (html ? `<div class="sec" id="sec-${k}">${html}</div>` : "");
     body = `
       ${dutyBanner()}
-      ${trafficCard()}
-      ${highlightsCard()}
+      ${conflictCard()}
       ${stale ? `<p class="stale">A mostrar o brief de ${esc(b!.date)}. O de hoje ainda não foi gerado.</p>` : ""}
       ${weekStrip()}
-      <p class="faixa">${FAIXA_TEXTO[faixa]}</p>
-      ${ordem[faixa].map((k) => (c[k] ? `<div class="sec" id="sec-${k}">${c[k]}</div>` : "")).join("")}`;
+      ${sec("agenda", agenda(dia, titulo))}
+      ${sec("tarefas", tasksCard(allTasks()))}
+      ${highlightsCard()}
+      ${sec("emails", b ? emailsCard(b.emails, b.toReply) : "")}
+      ${sec("resumo", b ? fold("resumo", summaryCard(b)) : "")}
+      ${sec("leituras", b ? fold("leituras", readingsCard(b.readings)) : "")}`;
+  } else if (state.view === "compras") {
+    body = `<div class="sec" id="sec-compras">${shopView()}</div>`;
   } else {
-    body = `${monthGrid()}<div class="sec" id="sec-agenda">${agenda(state.selected)}</div>`;
+    body = `${monthGrid()}<div class="sec" id="sec-agenda">${agenda(state.selected)}</div><div class="sec" id="sec-escala">${escalaCard()}</div>`;
   }
   document.body.classList.toggle("menu-open", state.menu);
   app.innerHTML = `
@@ -882,8 +919,48 @@ function renderLogin(msg = "") {
 // ---------- eventos ----------
 
 app.addEventListener("click", async (ev) => {
-  const t = (ev.target as HTMLElement).closest<HTMLElement>("[data-view],[data-day],[data-month],[data-action],[data-goto],[data-draft],[data-task],[data-qtask],[data-reading]");
+  const t = (ev.target as HTMLElement).closest<HTMLElement>("[data-view],[data-day],[data-month],[data-action],[data-goto],[data-draft],[data-task],[data-qtask],[data-reading],[data-shop]");
   if (!t) return;
+  if (t.dataset.shop && state.shop) {
+    const id = t.dataset.shop;
+    const it = state.shop.find((i) => i.id === id);
+    if (!it) return;
+    const done = !it.done_at;
+    state.shop = state.shop.map((i) => (i.id === id ? { ...i, done_at: done ? new Date().toISOString() : null } : i));
+    renderMain();
+    if (!(await shopToggle(id, done))) {
+      shopMsg = "Não consegui guardar. Tenta de novo.";
+      void loadShop();
+    }
+    return;
+  }
+  if (t.dataset.action === "shop-clear" && state.shop) {
+    state.shop = state.shop.filter((i) => !i.done_at);
+    renderMain();
+    if (!(await shopClear())) shopMsg = "Não consegui limpar.";
+    return;
+  }
+  if (t.dataset.action === "shop-share") {
+    const url = await shoppingUrl();
+    if (!url) shareMsg = "Não consegui obter a ligação. Fecha e abre a app.";
+    else if (navigator.share) {
+      try {
+        await navigator.share({ title: "Lista de compras", url });
+        shareMsg = "";
+      } catch {
+        /* cancelado */
+      }
+    } else {
+      try {
+        await navigator.clipboard.writeText(url);
+        shareMsg = "Ligação copiada. Envia-a à Michele.";
+      } catch {
+        shareMsg = url;
+      }
+    }
+    renderMain();
+    return;
+  }
   if (t.dataset.reading) {
     const id = t.dataset.reading;
     if (readingOpen.has(id)) readingOpen.delete(id);
@@ -947,7 +1024,9 @@ app.addEventListener("click", async (ev) => {
   } else if (t.dataset.goto) {
     // Secções vivem no separador Hoje (a agenda também existe no Calendário).
     const k = t.dataset.goto;
-    if (!(k === "agenda" && state.view === "calendario")) state.view = "hoje";
+    if (k === "escala") state.view = "calendario";
+    else if (!(k === "agenda" && state.view === "calendario")) state.view = "hoje";
+    if (k === "resumo" || k === "leituras") foldOpen.add(k);
     renderMain();
     const el = document.getElementById(`sec-${k}`);
     if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -956,6 +1035,7 @@ app.addEventListener("click", async (ev) => {
   } else if (t.dataset.view) {
     state.view = t.dataset.view as View;
     localStorageSet("dh:view", state.view);
+    if (state.view === "compras") void loadShop();
   } else if (t.dataset.day) {
     state.selected = t.dataset.day;
   } else if (t.dataset.month) {
@@ -989,6 +1069,8 @@ async function refresh() {
   try {
     state.snap = await fetchSnapshot();
     state.error = null;
+    const items = await shopList();
+    if (items) state.shop = items;
   } catch (e) {
     state.error = (e as Error).message;
   } finally {
@@ -1011,6 +1093,18 @@ async function boot() {
 
 // Nova tarefa (Enter ou +).
 app.addEventListener("submit", async (ev) => {
+  const shopForm = (ev.target as HTMLElement).closest<HTMLFormElement>('form[data-form="shop"]');
+  if (shopForm) {
+    ev.preventDefault();
+    const it = await shopAdd(String(new FormData(shopForm).get("text") ?? ""));
+    if (it) {
+      state.shop = [...(state.shop ?? []), it];
+      shopMsg = "";
+    } else shopMsg = "Não consegui guardar.";
+    renderMain();
+    document.querySelector<HTMLInputElement>('form[data-form="shop"] input')?.focus();
+    return;
+  }
   const form = (ev.target as HTMLElement).closest<HTMLFormElement>('form[data-form="task"]');
   if (!form) return;
   ev.preventDefault();
@@ -1027,6 +1121,20 @@ app.addEventListener("submit", async (ev) => {
   renderMain();
   document.querySelector<HTMLInputElement>('form[data-form="task"] input[name="title"]')?.focus();
 });
+
+// Lembra-se das secções recolhidas que deixaste abertas.
+app.addEventListener(
+  "toggle",
+  (ev) => {
+    const d = ev.target as HTMLDetailsElement;
+    const k = d.dataset?.fold;
+    if (!k) return;
+    if (d.open) foldOpen.add(k);
+    else foldOpen.delete(k);
+    localStorageSet("dh:folds", JSON.stringify([...foldOpen]));
+  },
+  true,
+);
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && state.menu) {
