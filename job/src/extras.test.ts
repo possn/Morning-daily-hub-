@@ -36,7 +36,7 @@ test("fecho do dia junta escala, primeiro compromisso e tarefas", () => {
   );
   assert.equal(
     msg.body,
-    "Amanhã: Banco P às 09:00. Primeiro compromisso às 14:00 (Reunião de serviço). Michele de banco amanhã (noite). Também: 🎉 Jantar às 20:00. Por fechar hoje: 1 tarefa. Para amanhã: 1 tarefa.",
+    "Amanhã: Banco P às 09:00. Primeiro compromisso às 14:00 (Reunião de serviço). ⚠️ Amanhã estão os dois de banco (Michele à noite): vê quem fica com os miúdos. Também: 🎉 Jantar às 20:00. Por fechar hoje: 1 tarefa. Para amanhã: 1 tarefa.",
   );
 });
 
@@ -59,4 +59,33 @@ test("destaques ignoram rotinas e juntam feriados", async () => {
     "feriado:Restauração da Independência",
     "festa:Festa Natal SRVS",
   ]);
+});
+
+import { findConflicts } from "./conflicts.js";
+
+test("conflitos: os dois de banco no mesmo período", () => {
+  const c = findConflicts(
+    [
+      { date: "2026-12-05", who: "P", kind: "24h" },
+      { date: "2026-12-05", who: "M", kind: "noite" },
+      { date: "2026-12-07", who: "P", kind: "dia" },
+      { date: "2026-12-07", who: "M", kind: "noite" },
+    ],
+    [
+      { title: "Mafalda Inglês", start: "2026-12-05T21:00", end: "2026-12-05T22:00" },
+      { title: "PL Michele", start: "2026-12-05T21:00", end: "2026-12-05T22:00" },
+    ],
+    "2026-12-01",
+    "2026-12-31",
+  );
+  assert.equal(c.length, 1);
+  assert.equal(c[0].date, "2026-12-05");
+  assert.equal(c[0].start, "2026-12-05T20:00");
+  assert.equal(c[0].end, "2026-12-06T08:00");
+  assert.deepEqual(c[0].events, ["Mafalda Inglês 21:00"]);
+});
+
+test("conflitos: noite do Pedro e dia da Michele no dia seguinte não se sobrepõem", () => {
+  const c = findConflicts([{ date: "2026-12-05", who: "P", kind: "noite" }, { date: "2026-12-06", who: "M", kind: "dia" }], [], "2026-12-01", "2026-12-31");
+  assert.equal(c.length, 0);
 });

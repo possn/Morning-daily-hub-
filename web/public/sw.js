@@ -1,6 +1,6 @@
 // Service worker: app shell em cache (abre instantâneo e offline).
 // Os dados vêm do Supabase e ficam em cache no localStorage pela app.
-const CACHE = "daily-hub-v2";
+const CACHE = "daily-hub-v3";
 // Caminhos relativos ao scope (funciona em possn.github.io/<repo>/).
 const ROOT = new URL("./", self.registration.scope).href;
 
@@ -25,10 +25,11 @@ self.addEventListener("fetch", (e) => {
       fetch(e.request)
         .then((r) => {
           const copy = r.clone();
-          caches.open(CACHE).then((c) => c.put(ROOT, copy));
+          // Cada página com a sua cópia (a app e a lista de compras).
+          caches.open(CACHE).then((c) => c.put(url.pathname.endsWith("lista.html") ? e.request : ROOT, copy));
           return r;
         })
-        .catch(() => caches.match(ROOT)),
+        .catch(() => (url.pathname.endsWith("lista.html") ? caches.match(e.request) : caches.match(ROOT))),
     );
     return;
   }

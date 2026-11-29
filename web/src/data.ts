@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Brief, CalEvent, TaskItem } from "./types";
 import { demoBrief, demoOutlook } from "./demo";
+import { sectionOf, type ShopItem } from "./shopping";
 
 const URL_ = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
@@ -201,4 +202,53 @@ export async function updateTask(id: string, op: "done" | "tomorrow", tomorrow: 
   const patch = op === "done" ? { done_at: new Date().toISOString() } : { due: tomorrow };
   const { error } = await sb.from("tasks").update(patch).eq("id", raw);
   return error ? "Não consegui atualizar a tarefa." : null;
+}
+
+// ---------- lista de compras (dono, com segundo fator) ----------
+const SHOP_COLS = "id,text,section,added_by,done_at,created_at";
+let demoShop: ShopItem[] = [
+  { id: "s1", text: "Leite", section: "laticinios", added_by: "M", done_at: null, created_at: new Date().toISOString() },
+  { id: "s2", text: "Bananas", section: "frescos", added_by: "P", done_at: null, created_at: new Date().toISOString() },
+  { id: "s3", text: "Pão", section: "padaria", added_by: "M", done_at: null, created_at: new Date().toISOString() },
+];
+
+export async function shopList(): Promise<ShopItem[] | null> {
+  if (isDemo || !sb) return demoShop;
+  const since = new Date(Date.now() - 12 * 3600e3).toISOString();
+  const { data, error } = await sb.from("shopping_items").select(SHOP_COLS).or(`done_at.is.null,done_at.gt.${since}`).order("created_at").limit(300);
+  return error ? null : (data as ShopItem[]);
+}
+
+export async function shopAdd(text: string): Promise<ShopItem | null> {
+  const clean = text.trim().slice(0, 120);
+  if (!clean) return null;
+  const row = { text: clean, section: sectionOf(clean) };
+  if (isDemo || !sb) {
+    const it: ShopItem = { id: `d${Date.now()}`, ...row, added_by: "P", done_at: null, created_at: new Date().toISOString() };
+    demoShop = [...demoShop, it];
+    return it;
+  }
+  const { data, error } = await sb.from("shopping_items").insert(row).select(SHOP_COLS).single();
+  return error ? null : (data as ShopItem);
+}
+
+export async function shopToggle(id: string, done: boolean): Promise<boolean> {
+  if (isDemo || !sb) return true;
+  const { error } = await sb.from("shopping_items").update({ done_at: done ? new Date().toISOString() : null }).eq("id", id);
+  return !error;
+}
+
+export async function shopClear(): Promise<boolean> {
+  if (isDemo || !sb) {
+    demoShop = demoShop.filter((i) => !i.done_at);
+    return true;
+  }
+  const { error } = await sb.from("shopping_items").delete().not("done_at", "is", null);
+  return !error;
+}
+
+export async function shoppingUrl(): Promise<string | null> {
+  if (!sb) return null;
+  const { data, error } = await sb.rpc("shopping_url");
+  return error || typeof data !== "string" ? null : data;
 }

@@ -4,7 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import { config, TZ } from "./config.js";
 import { loadConfig, sendPush, setConfig } from "./push.js";
 import { addDays, localDate } from "./time.js";
-import { DUTY, highlightRows, hm, PERSONAL, SPOUSE, type Row } from "./weekly.js";
+import { DUTY, highlightRows, hm, PERSONAL, rowConflicts, SPOUSE, type Row } from "./weekly.js";
 import type { CalEvent, ReplyItem, TaskItem } from "./types.js";
 import { ICON } from "./highlights.js";
 
@@ -42,7 +42,8 @@ export function composeEvening(
     parts.push("Amanhã sem compromissos marcados.");
   }
 
-  if (mi) parts.push(`Michele de banco amanhã${/noite/i.test(mi.title) ? " (noite)" : ""}.`);
+  if (rowConflicts(every, tomorrow, tomorrow).length) parts.push(`⚠️ Amanhã estão os dois de banco${mi && /noite/i.test(mi.title) ? " (Michele à noite)" : ""}: vê quem fica com os miúdos.`);
+  else if (mi) parts.push(`Michele de banco amanhã${/noite/i.test(mi.title) ? " (noite)" : ""}.`);
   const hl = highlightRows(every)
     .filter((h) => h.date === tomorrow && h.title !== timed[0]?.title)
     .slice(0, 3);

@@ -6,6 +6,7 @@ import { ICON, pickHighlights } from "./highlights.js";
 import { config, TZ } from "./config.js";
 import { addDays, localDate } from "./time.js";
 import type { Weather } from "./types.js";
+import { findConflicts, type BancoLite } from "./conflicts.js";
 
 // Bancos do Pedro ("Banco P ..."); os da Michele ("Banco M ...") vão à parte.
 export const DUTY = /^\s*banco\b(?!\s+M\b)|urg[eê]ncia|\bSU\b|preven[cç][aã]o/i;
@@ -49,6 +50,8 @@ export function composeWeek(today: string, rows: Row[], weather?: Weather): { ti
   }
   const mi = inWeek.filter((r) => SPOUSE.test(r.title));
   if (mi.length) parts.push(`Michele: ${mi.map((r) => `${weekday(localDate(new Date(r.start_at)))} (${r.title.replace(/^\s*banco\s+M\s*[-–]?\s*/i, "").trim() || "banco"})`).join(", ")}.`);
+  const both = rowConflicts(rows, from, to);
+  if (both.length) parts.push(`⚠️ Os dois de banco: ${both.map((c) => weekday(c.date)).join(", ")}.`);
   const hl = highlightRows(rows).filter((h) => h.date >= from && h.date <= to && h.kind !== "reuniao").slice(0, 4);
   if (hl.length) parts.push(`Destaques: ${hl.map((h) => `${ICON[h.kind]} ${weekday(h.date)} ${h.title.trim().slice(0, 40)}`).join(", ")}.`);
   const rainy = (weather?.days ?? []).filter((d) => d.date >= from && d.date <= to && d.rain >= 60).map((d) => weekday(d.date));
@@ -80,6 +83,17 @@ export async function maybeSendWeekly(today: string, weather?: Weather, readings
   const sent = await sendPush(sb, cfg, ownerUserId, msg);
   if (sent) await setConfig(sb, "last_week_push", today);
   return `enviado a ${sent}`;
+}
+
+/** Dias em que estão os dois de banco ao mesmo tempo, a partir das linhas do calendário. */
+export function rowConflicts(rows: Row[], from: string, to: string) {
+  const bancos = rows.flatMap((r): BancoLite[] => {
+    const m = r.title.match(/^\s*banco\s+([PM])\b\s*(.*)$/i);
+    if (!m) return [];
+    const kind = /noite/i.test(m[2]) ? "noite" : /\bdia\b/i.test(m[2]) ? "dia" : "24h";
+    return [{ date: localDate(new Date(r.start_at)), who: m[1].toUpperCase() as "P" | "M", kind }];
+  });
+  return findConflicts(bancos, [], from, to);
 }
 
 /** Destaques a partir das linhas do calendário (o calendário do hospital conta como reuniões). */
