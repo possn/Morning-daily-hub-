@@ -212,6 +212,17 @@ let demoShop: ShopItem[] = [
   { id: "s3", text: "Pão", section: "padaria", added_by: "M", done_at: null, created_at: new Date().toISOString() },
 ];
 
+// Quem está a usar: o Pedro (dono) ou a Michele (versão família, só o partilhado).
+let familyOwner: string | null = null;
+export async function whoami(): Promise<{ role: "owner" | "family"; weather?: Brief["weather"] } | null> {
+  if (isDemo || !sb) return null;
+  const { data, error } = await sb.rpc("whoami");
+  if (error || !data) return null;
+  const d = data as { role: string; owner?: string; weather?: Brief["weather"] };
+  familyOwner = d.role === "family" ? d.owner ?? null : null;
+  return { role: d.role === "family" ? "family" : "owner", weather: d.weather ?? undefined };
+}
+
 export async function shopList(): Promise<ShopItem[] | null> {
   if (isDemo || !sb) return demoShop;
   const since = new Date(Date.now() - 12 * 3600e3).toISOString();
@@ -228,7 +239,8 @@ export async function shopAdd(text: string): Promise<ShopItem | null> {
     demoShop = [...demoShop, it];
     return it;
   }
-  const { data, error } = await sb.from("shopping_items").insert(row).select(SHOP_COLS).single();
+  const ins = familyOwner ? { ...row, user_id: familyOwner, added_by: "M" } : row;
+  const { data, error } = await sb.from("shopping_items").insert(ins).select(SHOP_COLS).single();
   return error ? null : (data as ShopItem);
 }
 
