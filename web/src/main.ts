@@ -1,6 +1,6 @@
 import "./styles.css";
 import type { Brief, CalEvent, EmailItem, Reading, ReplyItem, TaskItem, Weather } from "./types";
-import { addTask, callFn, clearCache, updateTask, enablePush, shortcutUrl, fetchSnapshot, isDemo, pushState, readCache, sb, syncPush, shopAdd, shopClear, shopList, shopToggle, shoppingUrl, type Snapshot } from "./data";
+import { addTask, callFn, clearCache, updateTask, enablePush, shortcutUrl, fetchSnapshot, isDemo, pushState, readCache, sb, syncPush, whoami, shopAdd, shopClear, shopList, shopToggle, shoppingUrl, type Snapshot } from "./data";
 import { shopCard, type ShopItem } from "./shopping";
 import { findConflicts, type Conflict } from "./conflicts";
 import { sunPhase, sunTimes } from "./sun";
@@ -19,12 +19,15 @@ const state: {
   error: string | null;
   menu: boolean; // menu lateral aberto (no telemóvel)
   shop: ShopItem[] | null; // lista de compras (null = ainda não carregada)
+  role: "owner" | "family"; // a Michele vê só a parte da família
+  weather?: Weather; // tempo para a versão família (não lê o brief)
 } = {
   view: (localStorageGet("dh:view") as View) || "hoje",
   selected: ymd(new Date()),
   month: ymd(new Date()).slice(0, 7),
   menu: false,
   shop: null,
+  role: (localStorageGet("dh:role") as "owner" | "family") || "owner",
   snap: readCache(),
   loading: false,
   error: null,
@@ -59,6 +62,10 @@ const esc = (s: unknown) =>
 const safeHref = (u?: string) => (u && /^(https?:|obsidian:|#)/.test(u) ? u : "#");
 const time = (iso: string) => new Date(iso).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+// Perspetiva: na versão família quem vê é a Michele («Tu» = Banco M).
+const fam = () => state.role === "family";
+const ME = (): "P" | "M" => (fam() ? "M" : "P");
+const nameOf = (who: "P" | "M") => (who === ME() ? "Tu" : who === "P" ? "Pedro" : "Michele");
 
 function allEvents(): CalEvent[] {
   const s = state.snap;
@@ -133,8 +140,8 @@ function header(brief: Brief | null): string {
         <text class="clock" x="${CX}" y="${CY - 22}" text-anchor="middle" aria-label="Hora atual">${hhmm(now)}</text>
       </svg>
       <p class="eyebrow">${esc(cap(now.toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long" })))}</p>
-      <h1>${greet}, Pedro</h1>
-      ${weatherLine(brief?.weather)}
+      <h1>${greet}, ${fam() ? "Michele" : "Pedro"}</h1>
+      ${weatherLine(brief?.weather ?? state.weather)}
       ${brief?.headline ? `<p class="headline">${esc(brief.headline)}</p>` : ""}
     </header>`;
 }
@@ -162,7 +169,32 @@ function segmented(): string {
     </div>`;
 }
 
+/** Versão família: o banco da Michele em destaque e o do Pedro numa linha. */
+function familyDuty(): string {
+  const today = ymd(new Date());
+  const tomorrow = addDays(today, 1);
+  const soon = bancos().filter((b) => b.date === today || b.date === tomorrow);
+  const mine = soon.find((b) => b.who === "M" && b.date === today) ?? soon.find((b) => b.who === "M");
+  const his = soon.filter((b) => b.who === "P");
+  const hisLine = his.length
+    ? `<p class="duty-mi"><i class="dot escala"></i>Pedro: ${his.map((b) => `${b.date === today ? "hoje" : "amanhã"} ${KIND[b.kind]}`).join(", ")}</p>`
+    : "";
+  if (!mine) return hisLine ? `<section class="card duty-mi-only">${hisLine}</section>` : "";
+  const now = mine.date === today;
+  return `
+    <section class="card duty ${now ? "is-now" : ""}">
+      <div class="duty-icon" aria-hidden="true">✚</div>
+      <div>
+        <p class="duty-when">${now ? "Hoje" : "Amanhã"} · Banco</p>
+        <p class="duty-title">${esc(mine.place || "Banco")}</p>
+        <p class="muted">${mine.kind === "24h" ? "24 horas" : `${cap(mine.kind)} · 12 horas`}</p>
+        ${hisLine}
+      </div>
+    </section>`;
+}
+
 function dutyBanner(): string {
+  if (fam()) return familyDuty();
   const today = ymd(new Date());
   const tomorrow = addDays(today, 1);
   const duty = allEvents().filter((e) => e.source === "escala");
@@ -215,7 +247,7 @@ function agenda(date: string, title?: string): string {
   const dt = new Date(`${date}T12:00:00`);
   const label = title ?? cap(dt.toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long" }));
   const nowMs = Date.now();
-  const maps = date === ymd(new Date()) && showTraffic() ? `<a class="chip" href="${HOSPITAL_ROUTE}" target="_blank" rel="noopener">🚗 Trânsito</a>` : "";
+  const maps = !fam() && date === ymd(new Date()) && showTraffic() ? `<a class="chip" href="${HOSPITAL_ROUTE}" target="_blank" rel="noopener">🚗 Trânsito</a>` : "";
   return `
     <section class="card">
       <div class="card-head"><h2>${esc(label)}</h2>${maps}</div>
@@ -496,7 +528,7 @@ function escalaCard(): string {
         const wd = dt.toLocaleDateString(LOCALE, { weekday: "short" }).replace(".", "").slice(0, 3);
         return `<li class="esc-day ${b.who === "P" ? "eu" : "mi"}${both.has(b.date) ? " both" : ""}">
           <span class="esc-date">${esc(wd)} ${dt.getDate()}</span>
-          <span class="esc-chip">${b.who === "P" ? "Tu" : "Michele"}</span>
+          <span class="esc-chip">${nameOf(b.who)}</span>
           <span>${KIND[b.kind]}${b.place ? ` · ${esc(b.place)}` : ""}</span>
           ${both.has(b.date) && b.who === "P" ? `<span class="pill alta">ambos</span>` : ""}
         </li>`;
@@ -504,7 +536,7 @@ function escalaCard(): string {
       .join("");
     return `
       <h3 class="esc-month">${esc(nome)}</h3>
-      <div class="esc-stats">${stat("Tu", "eu", p)}${stat("Michele", "mi", m)}</div>
+      <div class="esc-stats">${fam() ? stat("Tu", "mi", m) + stat("Pedro", "eu", p) : stat("Tu", "eu", p) + stat("Michele", "mi", m)}</div>
       ${days ? `<ul class="esc-days">${days}</ul>` : ""}`;
   };
   const body = block(month) + block(next);
@@ -540,7 +572,7 @@ function conflictCard(): string {
       <ul class="alert-list">${list
         .slice(0, 3)
         .map(
-          (c) => `<li><b>${esc(dayLabel(c.date))}</b> · tu ${KIND[c.p]}, Michele ${KIND[c.m]} · ${esc(c.start.slice(11))}–${esc(c.end.slice(11))}${
+          (c) => `<li><b>${esc(dayLabel(c.date))}</b> · ${fam() ? `tu ${KIND[c.m]}, Pedro ${KIND[c.p]}` : `tu ${KIND[c.p]}, Michele ${KIND[c.m]}`} · ${esc(c.start.slice(11))}–${esc(c.end.slice(11))}${
             c.events.length ? `<span class="muted"> · ${esc(c.events.join(", "))}</span>` : ""
           }</li>`,
         )
@@ -572,9 +604,9 @@ async function loadShop() {
 function shopView(): string {
   if (!state.shop) return `<section class="card"><p class="empty">${esc(shopMsg || "A carregar…")}</p></section>`;
   return `
-    ${shopCard(state.shop, "P", shopMsg)}
+    ${shopCard(state.shop, ME(), shopMsg)}
     ${
-      isDemo
+      isDemo || fam()
         ? ""
         : `<section class="card share">
       <p>A Michele pode ver e acrescentar coisas à lista no telemóvel dela, sem conta.</p>
@@ -721,11 +753,11 @@ function footer(): string {
       ${isDemo ? `<p class="demo">Modo demonstração: dados fictícios.</p>` : ""}
       ${state.error ? `<p class="err">Sem ligação: a mostrar a última versão guardada.</p>` : ""}
       ${bad.length ? `<p class="err">Falhou hoje: ${esc(bad.join(", "))}</p>` : ""}
-      <p class="muted">${
+      ${fam() ? "" : `<p class="muted">${
         b ? `Brief gerado às ${time(b.generatedAt)}${b.aiUsed ? "" : " (sem IA)"}${lastOutlook}` : "Ainda não há brief para hoje."
       }</p>
-      ${notifRow()}
-      ${!isDemo ? `<button class="link" data-action="atalho">📋 Copiar ligação para o Atalho</button>${atalhoMsg ? `<p class="muted">${esc(atalhoMsg)}</p>` : ""}` : ""}
+      ${notifRow()}`}
+      ${!isDemo && !fam() ? `<button class="link" data-action="atalho">📋 Copiar ligação para o Atalho</button>${atalhoMsg ? `<p class="muted">${esc(atalhoMsg)}</p>` : ""}` : ""}
       ${!isDemo ? `<button class="link" data-action="logout">Terminar sessão</button>` : ""}
     </footer>`;
 }
@@ -745,17 +777,17 @@ function sideMenu(): string {
       ${item('data-view="calendario"', "🗓️", "Calendário", "", state.view === "calendario")}
       <p class="side-sec">Secções</p>
       ${item('data-goto="agenda"', "🕘", "Agenda")}
-      ${item('data-goto="emails"', "✉️", "Emails", n(b ? [...b.emails.map((m) => threadOf(m.link)), ...(b.toReply ?? []).map((r) => r.id)].filter((v, i, a) => !v || a.indexOf(v) === i) : undefined))}
+      ${fam() ? "" : item('data-goto="emails"', "✉️", "Emails", n(b ? [...b.emails.map((m) => threadOf(m.link)), ...(b.toReply ?? []).map((r) => r.id)].filter((v, i, a) => !v || a.indexOf(v) === i) : undefined))}
       ${item('data-goto="tarefas"', "✅", "Tarefas", n(allTasks()))}
       ${item('data-goto="escala"', "🏥", "Escala")}
-      ${b?.readings?.length ? item('data-goto="leituras"', "📚", "Leituras", n(b.readings)) : ""}
-      ${b?.summary ? item('data-goto="resumo"', "✨", "Resumo") : ""}
+      ${!fam() && b?.readings?.length ? item('data-goto="leituras"', "📚", "Leituras", n(b.readings)) : ""}
+      ${!fam() && b?.summary ? item('data-goto="resumo"', "✨", "Resumo") : ""}
       ${
         isDemo
           ? ""
           : `<p class="side-sec">Definições</p>
-      ${pushState() === "ligadas" || pushState() === "indisponivel" ? "" : item('data-action="notif"', "🔔", "Ativar notificação")}
-      ${item('data-action="atalho"', "📋", "Copiar ligação do Atalho")}
+      ${fam() || pushState() === "ligadas" || pushState() === "indisponivel" ? "" : item('data-action="notif"', "🔔", "Ativar notificação")}
+      ${fam() ? "" : item('data-action="atalho"', "📋", "Copiar ligação do Atalho")}
       ${item('data-action="logout"', "↪︎", "Terminar sessão")}`
       }
     </nav>`;
@@ -779,14 +811,14 @@ function renderMain() {
     body = `
       ${dutyBanner()}
       ${conflictCard()}
-      ${stale ? `<p class="stale">A mostrar o brief de ${esc(b!.date)}. O de hoje ainda não foi gerado.</p>` : ""}
+      ${stale && !fam() ? `<p class="stale">A mostrar o brief de ${esc(b!.date)}. O de hoje ainda não foi gerado.</p>` : ""}
       ${weekStrip()}
       ${sec("agenda", agenda(dia, titulo))}
       ${sec("tarefas", tasksCard(allTasks()))}
       ${highlightsCard()}
-      ${sec("emails", b ? emailsCard(b.emails, b.toReply) : "")}
+      ${fam() ? "" : `${sec("emails", b ? emailsCard(b.emails, b.toReply) : "")}
       ${sec("resumo", b ? fold("resumo", summaryCard(b)) : "")}
-      ${sec("leituras", b ? fold("leituras", readingsCard(b.readings)) : "")}`;
+      ${sec("leituras", b ? fold("leituras", readingsCard(b.readings)) : "")}`}`;
   } else if (state.view === "compras") {
     body = `<div class="sec" id="sec-compras">${shopView()}</div>`;
   } else {
@@ -1084,6 +1116,13 @@ async function boot() {
     const { data } = await sb.auth.getSession();
     if (!data.session) return renderLogin();
     if (await needsSecondFactor()) return;
+  }
+  // Dono ou família (a Michele)? Guarda-se para a próxima abertura pintar logo certo.
+  const who = isDemo && new URLSearchParams(location.search).has("familia") ? { role: "family" as const, weather: undefined } : await whoami();
+  if (who) {
+    state.role = who.role === "family" ? "family" : "owner";
+    state.weather = who.weather ?? undefined;
+    localStorageSet("dh:role", state.role);
   }
   // 1) pinta já com a cache (abertura instantânea); 2) atualiza da rede.
   renderMain();
