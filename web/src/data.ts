@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Brief, CalEvent, TaskItem } from "./types";
 import { demoBrief, demoOutlook } from "./demo";
 import { sectionOf, type ShopItem } from "./shopping";
+import type { Deadline, Meal } from "./home";
 
 const URL_ = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
@@ -18,6 +19,8 @@ export interface Snapshot {
   brief: Brief | null;
   outlook: CalEvent[];
   tasks?: TaskItem[]; // tarefas guardadas na própria app (por fazer)
+  deadlines?: Deadline[]; // prazos da casa e da família
+  meals?: Meal[]; // jantares planeados (desta semana em diante)
   fetchedAt: string;
 }
 
@@ -121,11 +124,13 @@ export async function syncPush(): Promise<string | null> {
 
 export async function fetchSnapshot(): Promise<Snapshot> {
   if (isDemo || !sb) {
-    return { brief: demoBrief(), outlook: demoOutlook(), tasks: [...demoTasks], fetchedAt: new Date().toISOString() };
+    return { brief: demoBrief(), outlook: demoOutlook(), tasks: [...demoTasks], deadlines: demoDeadlines(), meals: [], fetchedAt: new Date().toISOString() };
   }
   const since = new Date();
   since.setHours(0, 0, 0, 0);
-  const [b, o, t] = await Promise.all([
+  const monday = new Date(since);
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  const [b, o, t, dl, ml] = await Promise.all([
     sb.from("briefs").select("payload").order("brief_date", { ascending: false }).limit(1).maybeSingle(),
     sb
       .from("outlook_events")
@@ -134,6 +139,8 @@ export async function fetchSnapshot(): Promise<Snapshot> {
       .order("start_at")
       .limit(500),
     sb.from("tasks").select("id,title,due,priority").is("done_at", null).order("due", { ascending: true, nullsFirst: false }).limit(200),
+    sb.from("deadlines").select("id,title,due,every_months").order("due").limit(200),
+    sb.from("meals").select("day,text").gte("day", monday.toLocaleDateString("en-CA")).order("day").limit(30),
   ]);
   if (b.error) throw b.error;
   if (o.error) throw o.error;
@@ -150,6 +157,8 @@ export async function fetchSnapshot(): Promise<Snapshot> {
     })),
     // Se a tabela ainda não existir, a app continua a funcionar sem tarefas próprias.
     tasks: t.error ? [] : (t.data ?? []).map(rowToTask),
+    deadlines: dl.error ? [] : ((dl.data ?? []) as Deadline[]),
+    meals: ml.error ? [] : ((ml.data ?? []) as Meal[]),
     fetchedAt: new Date().toISOString(),
   };
   writeCache(snap);
@@ -263,4 +272,49 @@ export async function shoppingUrl(): Promise<string | null> {
   if (!sb) return null;
   const { data, error } = await sb.rpc("shopping_url");
   return error || typeof data !== "string" ? null : data;
+}
+
+// ---------- prazos e jantares (dono, com segundo fator) ----------
+function demoDeadlines(): Deadline[] {
+  const d = (n: number) => {
+    const x = new Date();
+    x.setDate(x.getDate() + n);
+    return x.toLocaleDateString("en-CA");
+  };
+  return [
+    { id: "d1", title: "Seguro do carro", due: d(6), every_months: 12 },
+    { id: "d2", title: "IUC", due: d(24), every_months: 12 },
+    { id: "d3", title: "Vacina da Mafalda", due: d(80), every_months: 0 },
+  ];
+}
+
+export async function deadlineAdd(title: string, due: string, every: number): Promise<Deadline | null> {
+  const clean = title.trim().slice(0, 120);
+  if (!clean || !/^\d{4}-\d{2}-\d{2}$/.test(due)) return null;
+  if (isDemo || !sb) return { id: `d${Date.now()}`, title: clean, due, every_months: every };
+  const { data, error } = await sb.from("deadlines").insert({ title: clean, due, every_months: every }).select("id,title,due,every_months").single();
+  return error ? null : (data as Deadline);
+}
+
+/** Feito: se repete, passa para a próxima data; se não, sai da lista. */
+export async function deadlineDone(d: Deadline, next: string | null): Promise<boolean> {
+  if (isDemo || !sb) return true;
+  const q = next ? sb.from("deadlines").update({ due: next }).eq("id", d.id) : sb.from("deadlines").delete().eq("id", d.id);
+  const { error } = await q;
+  return !error;
+}
+
+export async function deadlineDelete(id: string): Promise<boolean> {
+  if (isDemo || !sb) return true;
+  const { error } = await sb.from("deadlines").delete().eq("id", id);
+  return !error;
+}
+
+export async function mealSet(day: string, text: string): Promise<boolean> {
+  if (isDemo || !sb) return true;
+  const clean = text.trim().slice(0, 120);
+  const { error } = clean
+    ? await sb.from("meals").upsert({ day, text: clean, updated_at: new Date().toISOString() }, { onConflict: "user_id,day" })
+    : await sb.from("meals").delete().eq("day", day);
+  return !error;
 }

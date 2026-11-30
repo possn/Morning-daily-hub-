@@ -1,6 +1,7 @@
 import "./styles.css";
 import type { Brief, CalEvent, EmailItem, Reading, ReplyItem, TaskItem, Weather } from "./types";
-import { addTask, callFn, clearCache, updateTask, enablePush, shortcutUrl, fetchSnapshot, isDemo, pushState, readCache, sb, syncPush, whoami, shopAdd, shopClear, shopList, shopToggle, shoppingUrl, type Snapshot } from "./data";
+import { addTask, callFn, clearCache, updateTask, enablePush, shortcutUrl, fetchSnapshot, isDemo, pushState, readCache, sb, syncPush, whoami, shopAdd, shopClear, shopList, shopToggle, shoppingUrl, deadlineAdd, deadlineDone, deadlineDelete, mealSet, type Snapshot } from "./data";
+import { REPEAT, daysUntil, deadlineIcon, nextDue, type Deadline } from "./home";
 import { shopCard, type ShopItem } from "./shopping";
 import { findConflicts, type Conflict } from "./conflicts";
 import { sunPhase, sunTimes } from "./sun";
@@ -273,7 +274,13 @@ function agenda(date: string, title?: string): string {
               })
               .join("")}</ul>`
       }
+      ${dinnerLine(date)}
     </section>`;
+}
+
+function dinnerLine(date: string): string {
+  const m = (state.snap?.meals ?? []).find((x) => x.day === date);
+  return m ? `<p class="dinner">🍽️ Jantar: ${esc(m.text)}</p>` : "";
 }
 
 function summaryCard(b: Brief): string {
@@ -605,6 +612,7 @@ function shopView(): string {
   if (!state.shop) return `<section class="card"><p class="empty">${esc(shopMsg || "A carregar…")}</p></section>`;
   return `
     ${shopCard(state.shop, ME(), shopMsg)}
+    ${fam() ? "" : mealsCard()}
     ${
       isDemo || fam()
         ? ""
@@ -614,6 +622,111 @@ function shopView(): string {
       ${shareMsg ? `<p class="muted small">${esc(shareMsg)}</p>` : ""}
     </section>`
     }`;
+}
+
+// ---------- prazos da casa e da família ----------
+let dlMsg = "";
+const dlBusy = new Set<string>();
+
+function whenLabel(days: number): string {
+  if (days < 0) return days === -1 ? "passou ontem" : `passou há ${-days} dias`;
+  if (days === 0) return "hoje";
+  if (days === 1) return "amanhã";
+  if (days > 60) return `em ${Math.round(days / 30.4)} meses`;
+  return `em ${days} dias`;
+}
+
+function deadlineRow(d: Deadline, today: string, withDelete = false): string {
+  const n = daysUntil(d.due, today);
+  const date = new Date(`${d.due}T12:00:00`).toLocaleDateString(LOCALE, { day: "numeric", month: "short", ...(n > 300 ? { year: "numeric" } : {}) });
+  const rep = REPEAT.find((r) => r.months === d.every_months)?.label ?? `De ${d.every_months} em ${d.every_months} meses`;
+  return `
+    <li class="dl ${n <= 7 ? "soon" : ""} ${n < 0 ? "late" : ""}">
+      <span class="dl-ico" aria-hidden="true">${deadlineIcon(d.title)}</span>
+      <span class="row-body">
+        <span class="row-title">${esc(d.title)}</span>
+        <span class="row-sub"><b>${esc(whenLabel(n))}</b> · ${esc(date)}${d.every_months ? ` · ${esc(rep.toLowerCase())}` : ""}</span>
+      </span>
+      <span class="task-acts">${
+        dlBusy.has(d.id)
+          ? `<span class="muted">…</span>`
+          : `<button class="tbtn" data-dl="${esc(d.id)}" data-op="done" aria-label="Tratado">✓</button>${
+              withDelete ? `<button class="tbtn" data-dl="${esc(d.id)}" data-op="del" aria-label="Apagar">✕</button>` : ""
+            }`
+      }</span>
+    </li>`;
+}
+
+/** No Hoje: só o que vence nos próximos 30 dias (ou já passou). */
+function deadlinesAlert(): string {
+  const today = ymd(new Date());
+  const list = (state.snap?.deadlines ?? []).filter((d) => daysUntil(d.due, today) <= 30).slice(0, 3);
+  if (!list.length) return "";
+  return `
+    <section class="card">
+      <h2>Prazos</h2>
+      <ul class="list dl-list">${list.map((d) => deadlineRow(d, today)).join("")}</ul>
+    </section>`;
+}
+
+/** No Calendário: todos, com o formulário para acrescentar. */
+function deadlinesCard(): string {
+  const today = ymd(new Date());
+  const list = state.snap?.deadlines ?? [];
+  return `
+    <section class="card">
+      <h2>Prazos da casa e da família</h2>
+      <form class="dl-add" data-form="deadline" autocomplete="off">
+        <input name="title" type="text" maxlength="120" placeholder="Ex.: Seguro do carro, IUC, vacina" aria-label="Prazo" required />
+        <div class="dl-add-row">
+          <input name="due" type="date" aria-label="Data" required />
+          <select name="every" aria-label="Repete">${REPEAT.map((r) => `<option value="${r.months}"${r.months === 12 ? " selected" : ""}>${r.label}</option>`).join("")}</select>
+          <button class="tbtn add" type="submit" aria-label="Adicionar">+</button>
+        </div>
+      </form>
+      ${list.length ? `<ul class="list dl-list">${list.map((d) => deadlineRow(d, today, true)).join("")}</ul>` : `<p class="empty">Sem prazos. Acrescenta o primeiro acima.</p>`}
+      <p class="muted small">Aparecem no Hoje 30 dias antes e na notificação da véspera 7 dias antes. Ao marcar ✓, os que se repetem passam para a data seguinte.</p>
+      ${dlMsg ? `<p class="act err">${esc(dlMsg)}</p>` : ""}
+    </section>`;
+}
+
+// ---------- jantares da semana ----------
+let ingMsg = "";
+
+function mealsCard(): string {
+  const today = ymd(new Date());
+  const meals = new Map((state.snap?.meals ?? []).map((m) => [m.day, m.text]));
+  const bs = bancos();
+  const rows = Array.from({ length: 7 }, (_, i) => addDays(today, i))
+    .map((d) => {
+      const dt = new Date(`${d}T12:00:00`);
+      const wd = i18nDay(d, today) || cap(dt.toLocaleDateString(LOCALE, { weekday: "short" }).replace(".", "").slice(0, 3));
+      const duty = bs
+        .filter((b) => b.date === d && (b.kind !== "dia"))
+        .map((b) => `<span class="meal-duty ${b.who === "P" ? "eu" : "mi"}">${nameOf(b.who) === "Tu" ? "tu" : nameOf(b.who)} ${KIND[b.kind]}</span>`)
+        .join("");
+      return `
+      <li class="meal">
+        <span class="meal-day">${esc(wd)}<small>${dt.getDate()}</small></span>
+        <input data-meal="${d}" type="text" maxlength="120" value="${esc(meals.get(d) ?? "")}" placeholder="—" aria-label="Jantar de ${esc(wd)}" enterkeyhint="done" />
+        ${duty ? `<span class="meal-duties">${duty}</span>` : ""}
+      </li>`;
+    })
+    .join("");
+  return `
+    <section class="card">
+      <h2>Jantares da semana</h2>
+      <ul class="meals">${rows}</ul>
+      <form class="task-add" data-form="ingredients" autocomplete="off">
+        <input name="items" type="text" maxlength="300" placeholder="Ingredientes em falta (com vírgulas)" aria-label="Ingredientes" enterkeyhint="done" />
+        <button class="tbtn add" type="submit" aria-label="Pôr na lista">+</button>
+      </form>
+      <p class="muted small">${ingMsg ? esc(ingMsg) : "Os dias com banco à noite ou de 24 h ficam marcados: bom para planear algo simples."}</p>
+    </section>`;
+}
+
+function i18nDay(d: string, today: string): string {
+  return d === today ? "Hoje" : d === addDays(today, 1) ? "Amanhã" : "";
 }
 
 // ---------- faixas do dia ----------
@@ -780,6 +893,7 @@ function sideMenu(): string {
       ${fam() ? "" : item('data-goto="emails"', "✉️", "Emails", n(b ? [...b.emails.map((m) => threadOf(m.link)), ...(b.toReply ?? []).map((r) => r.id)].filter((v, i, a) => !v || a.indexOf(v) === i) : undefined))}
       ${item('data-goto="tarefas"', "✅", "Tarefas", n(allTasks()))}
       ${item('data-goto="escala"', "🏥", "Escala")}
+      ${fam() ? "" : item('data-goto="prazos"', "📌", "Prazos")}
       ${!fam() && b?.readings?.length ? item('data-goto="leituras"', "📚", "Leituras", n(b.readings)) : ""}
       ${!fam() && b?.summary ? item('data-goto="resumo"', "✨", "Resumo") : ""}
       ${
@@ -815,6 +929,7 @@ function renderMain() {
       ${weekStrip()}
       ${sec("agenda", agenda(dia, titulo))}
       ${sec("tarefas", tasksCard(allTasks()))}
+      ${fam() ? "" : deadlinesAlert()}
       ${highlightsCard()}
       ${fam() ? "" : `${sec("emails", b ? emailsCard(b.emails, b.toReply) : "")}
       ${sec("resumo", b ? fold("resumo", summaryCard(b)) : "")}
@@ -822,7 +937,7 @@ function renderMain() {
   } else if (state.view === "compras") {
     body = `<div class="sec" id="sec-compras">${shopView()}</div>`;
   } else {
-    body = `${monthGrid()}<div class="sec" id="sec-agenda">${agenda(state.selected)}</div><div class="sec" id="sec-escala">${escalaCard()}</div>`;
+    body = `${monthGrid()}<div class="sec" id="sec-agenda">${agenda(state.selected)}</div><div class="sec" id="sec-escala">${escalaCard()}</div>${fam() ? "" : `<div class="sec" id="sec-prazos">${deadlinesCard()}</div>`}`;
   }
   document.body.classList.toggle("menu-open", state.menu);
   app.innerHTML = `
@@ -951,8 +1066,27 @@ function renderLogin(msg = "") {
 // ---------- eventos ----------
 
 app.addEventListener("click", async (ev) => {
-  const t = (ev.target as HTMLElement).closest<HTMLElement>("[data-view],[data-day],[data-month],[data-action],[data-goto],[data-draft],[data-task],[data-qtask],[data-reading],[data-shop]");
+  const t = (ev.target as HTMLElement).closest<HTMLElement>("[data-view],[data-day],[data-month],[data-action],[data-goto],[data-draft],[data-task],[data-qtask],[data-reading],[data-shop],[data-dl]");
   if (!t) return;
+  if (t.dataset.dl && state.snap) {
+    const d = (state.snap.deadlines ?? []).find((x) => x.id === t.dataset.dl);
+    if (!d) return;
+    const del = t.dataset.op === "del";
+    const next = !del && d.every_months ? nextDue(d.due, d.every_months) : null;
+    dlBusy.add(d.id);
+    renderMain();
+    const ok = del ? await deadlineDelete(d.id) : await deadlineDone(d, next);
+    dlBusy.delete(d.id);
+    if (!ok) dlMsg = "Não consegui guardar.";
+    else {
+      dlMsg = "";
+      state.snap.deadlines = (state.snap.deadlines ?? [])
+        .flatMap((x) => (x.id !== d.id ? [x] : next ? [{ ...x, due: next }] : []))
+        .sort((a, b) => a.due.localeCompare(b.due));
+    }
+    renderMain();
+    return;
+  }
   if (t.dataset.shop && state.shop) {
     const id = t.dataset.shop;
     const it = state.shop.find((i) => i.id === id);
@@ -1056,7 +1190,7 @@ app.addEventListener("click", async (ev) => {
   } else if (t.dataset.goto) {
     // Secções vivem no separador Hoje (a agenda também existe no Calendário).
     const k = t.dataset.goto;
-    if (k === "escala") state.view = "calendario";
+    if (k === "escala" || k === "prazos") state.view = "calendario";
     else if (!(k === "agenda" && state.view === "calendario")) state.view = "hoje";
     if (k === "resumo" || k === "leituras") foldOpen.add(k);
     renderMain();
@@ -1132,6 +1266,35 @@ async function boot() {
 
 // Nova tarefa (Enter ou +).
 app.addEventListener("submit", async (ev) => {
+  const dlForm = (ev.target as HTMLElement).closest<HTMLFormElement>('form[data-form="deadline"]');
+  if (dlForm) {
+    ev.preventDefault();
+    const fd = new FormData(dlForm);
+    const d = await deadlineAdd(String(fd.get("title") ?? ""), String(fd.get("due") ?? ""), Number(fd.get("every") ?? 0));
+    if (!d) dlMsg = "Escreve o prazo e escolhe a data.";
+    else if (state.snap) {
+      dlMsg = "";
+      state.snap.deadlines = [...(state.snap.deadlines ?? []), d].sort((a, b) => a.due.localeCompare(b.due));
+    }
+    renderMain();
+    return;
+  }
+  const ingForm = (ev.target as HTMLElement).closest<HTMLFormElement>('form[data-form="ingredients"]');
+  if (ingForm) {
+    ev.preventDefault();
+    const parts = String(new FormData(ingForm).get("items") ?? "").split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean).slice(0, 30);
+    let n = 0;
+    for (const p of parts) {
+      const it = await shopAdd(p);
+      if (it) {
+        state.shop = [...(state.shop ?? []), it];
+        n++;
+      }
+    }
+    ingMsg = n ? `${n} ${n === 1 ? "item foi" : "itens foram"} para a lista.` : parts.length ? "Não consegui guardar." : "";
+    renderMain();
+    return;
+  }
   const shopForm = (ev.target as HTMLElement).closest<HTMLFormElement>('form[data-form="shop"]');
   if (shopForm) {
     ev.preventDefault();
@@ -1159,6 +1322,24 @@ app.addEventListener("submit", async (ev) => {
   }
   renderMain();
   document.querySelector<HTMLInputElement>('form[data-form="task"] input[name="title"]')?.focus();
+});
+
+// Jantares: guarda ao sair do campo (ou com Enter).
+app.addEventListener("change", async (ev) => {
+  const inp = ev.target as HTMLInputElement;
+  const day = inp.dataset?.meal;
+  if (!day || !state.snap) return;
+  const text = inp.value.trim();
+  const ok = await mealSet(day, text);
+  if (ok) {
+    const rest = (state.snap.meals ?? []).filter((m) => m.day !== day);
+    state.snap.meals = text ? [...rest, { day, text }].sort((a, b) => a.day.localeCompare(b.day)) : rest;
+    inp.classList.add("saved");
+  } else inp.classList.add("err");
+});
+app.addEventListener("keydown", (ev) => {
+  const inp = ev.target as HTMLInputElement;
+  if (inp.dataset?.meal && ev.key === "Enter") inp.blur();
 });
 
 // Lembra-se das secções recolhidas que deixaste abertas.

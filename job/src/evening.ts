@@ -56,6 +56,11 @@ export function composeEvening(
   return { title: "Fecho do dia", body: parts.join(" ") };
 }
 
+export function deadlineLine(today: string, dl: { title: string; due: string }[]): string {
+  const tomorrow = addDays(today, 1);
+  return `📌 ${dl.map((d) => `${d.title.trim().slice(0, 50)} ${d.due === tomorrow ? "amanhã" : "daqui a 7 dias"}`).join("; ")}.`;
+}
+
 export async function maybeSendEvening(today: string, google: CalEvent[], tasks: TaskItem[], toReply: ReplyItem[]): Promise<string> {
   const force = process.env.FORCE_EVENING === "1";
   if (!force && !isWeekdayEvening()) return "fora de horas";
@@ -75,7 +80,12 @@ export async function maybeSendEvening(today: string, google: CalEvent[], tasks:
     .limit(300);
   if (error) throw new Error(`Supabase: ${error.code ?? "erro"}`);
 
-  const sent = await sendPush(sb, cfg, ownerUserId, composeEvening(today, rows ?? [], google, tasks, toReply));
+  const msg = composeEvening(today, rows ?? [], google, tasks, toReply);
+  // Prazos da casa: avisa 7 dias antes e na véspera (a tabela pode ainda não existir).
+  const { data: dl } = await sb.from("deadlines").select("title,due").eq("user_id", ownerUserId)
+    .in("due", [addDays(today, 1), addDays(today, 7)]).order("due");
+  if (dl?.length) msg.body += ` ${deadlineLine(today, dl)}`;
+  const sent = await sendPush(sb, cfg, ownerUserId, msg);
   if (sent) await setConfig(sb, "last_evening_push", today);
   return `enviado a ${sent}`;
 }
