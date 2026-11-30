@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { designOf, parseArticles } from "./sources/readings.js";
-import { composeEvening } from "./evening.js";
+import { composeEvening, deadlineLine } from "./evening.js";
 
 test("lê artigos do XML do PubMed", () => {
   const xml = `<PubmedArticleSet><PubmedArticle><MedlineCitation><PMID Version="1">40000001</PMID><Article>
@@ -88,4 +88,8 @@ test("conflitos: os dois de banco no mesmo período", () => {
 test("conflitos: noite do Pedro e dia da Michele no dia seguinte não se sobrepõem", () => {
   const c = findConflicts([{ date: "2026-12-05", who: "P", kind: "noite" }, { date: "2026-12-06", who: "M", kind: "dia" }], [], "2026-12-01", "2026-12-31");
   assert.equal(c.length, 0);
+});
+
+test("prazos na notificação da véspera", () => {
+  assert.equal(deadlineLine("2026-12-01", [{ title: "Seguro do carro", due: "2026-12-02" }, { title: "IUC", due: "2026-12-08" }]), "📌 Seguro do carro amanhã; IUC daqui a 7 dias.");
 });

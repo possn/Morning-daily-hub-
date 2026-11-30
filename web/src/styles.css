@@ -450,3 +450,31 @@ details.fold[open] > summary { margin-bottom: 10px; }
 .lista-head h1 { font-family: var(--serif); font-weight: 600; font-size: 32px; margin: 4px 0 0; }
 .center { text-align: center; }
 .shop .act { margin: 12px 0 0; padding: 0; text-align: left; }
+
+/* ---------- Prazos e jantares ---------- */
+.dl { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--sep); }
+.dl-list .dl:last-child { border-bottom: 0; }
+.dl-ico { font-size: 20px; width: 28px; text-align: center; flex: none; }
+.dl .row-body { flex: 1; min-width: 0; }
+.dl.soon .row-sub b { color: var(--media); }
+.dl.late .row-sub b { color: var(--alta); }
+.dl-add { display: flex; flex-direction: column; gap: 8px; margin: 0 0 8px; }
+.dl-add input, .dl-add select { border: 0; border-radius: 10px; padding: 10px 12px; background: var(--fill); font: inherit; font-size: 16px; color: var(--text); min-width: 0; }
+.dl-add-row { display: flex; gap: 8px; align-items: center; }
+.dl-add-row input { flex: 1; }
+.dl-add-row select { flex: 1; }
+
+.meals { list-style: none; margin: 0 0 12px; padding: 0; }
+.meal { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 4px 10px; padding: 6px 0; border-bottom: 1px solid var(--sep); }
+.meal:last-child { border-bottom: 0; }
+.meal-day { font-weight: 600; font-size: 15px; display: flex; flex-direction: column; line-height: 1.1; }
+.meal-day small { color: var(--muted); font-weight: 500; font-size: 12px; }
+.meal input { border: 0; background: transparent; font: inherit; font-size: 16px; color: var(--text); padding: 8px 4px; border-radius: 8px; min-width: 0; }
+.meal input:focus { background: var(--fill); outline: none; }
+.meal input.saved { transition: background .6s; }
+.meal input.err { box-shadow: inset 0 0 0 1px var(--alta); }
+.meal-duties { grid-column: 2; display: flex; gap: 6px; flex-wrap: wrap; margin: -4px 0 2px 4px; }
+.meal-duty { font-size: 12px; font-weight: 600; border-radius: 999px; padding: 1px 8px; }
+.meal-duty.eu { background: color-mix(in srgb, var(--escala) 14%, var(--card)); color: var(--escala); }
+.meal-duty.mi { background: color-mix(in srgb, #d0679a 16%, var(--card)); color: #b04a7e; }
+.dinner { margin: 10px 0 0; padding-top: 10px; border-top: 1px solid var(--sep); font-size: 15px; }
