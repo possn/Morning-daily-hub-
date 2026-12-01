@@ -478,3 +478,11 @@ details.fold[open] > summary { margin-bottom: 10px; }
 .meal-duty.eu { background: color-mix(in srgb, var(--escala) 14%, var(--card)); color: var(--escala); }
 .meal-duty.mi { background: color-mix(in srgb, #d0679a 16%, var(--card)); color: #b04a7e; }
 .dinner { margin: 10px 0 0; padding-top: 10px; border-top: 1px solid var(--sep); font-size: 15px; }
+
+/* ---------- Frase do dia ---------- */
+.quote { margin: 0; padding: 18px 20px; background: color-mix(in srgb, var(--accent) 6%, var(--card)); }
+.quote blockquote { margin: 0; font-family: var(--serif); font-style: italic; font-size: 18px; line-height: 1.45; }
+.quote blockquote::before { content: "“"; color: var(--accent); margin-right: 2px; }
+.quote blockquote::after { content: "”"; color: var(--accent); margin-left: 2px; }
+.quote figcaption { margin-top: 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.quote figcaption span { font-weight: 400; }

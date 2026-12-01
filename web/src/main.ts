@@ -1,6 +1,7 @@
 import "./styles.css";
 import type { Brief, CalEvent, EmailItem, Reading, ReplyItem, TaskItem, Weather } from "./types";
 import { addTask, callFn, clearCache, updateTask, enablePush, shortcutUrl, fetchSnapshot, isDemo, pushState, readCache, sb, syncPush, whoami, shopAdd, shopClear, shopList, shopToggle, shoppingUrl, deadlineAdd, deadlineDone, deadlineDelete, mealSet, type Snapshot } from "./data";
+import { quoteOfDay } from "./stoic";
 import { REPEAT, daysUntil, deadlineIcon, nextDue, type Deadline } from "./home";
 import { shopCard, type ShopItem } from "./shopping";
 import { findConflicts, type Conflict } from "./conflicts";
@@ -922,7 +923,12 @@ function renderMain() {
     const titulo = dia === hoje ? "Hoje" : dia === addDays(hoje, 1) ? "Amanhã" : undefined;
     // O essencial à vista; o resto recolhido, a um toque.
     const sec = (k: string, html: string) => (html ? `<div class="sec" id="sec-${k}">${html}</div>` : "");
+    const q = quoteOfDay(hoje);
     body = `
+      <figure class="card quote">
+        <blockquote>${esc(q.text)}</blockquote>
+        <figcaption>${esc(q.author)} · <span>${esc(q.source)}</span></figcaption>
+      </figure>
       ${dutyBanner()}
       ${conflictCard()}
       ${stale && !fam() ? `<p class="stale">A mostrar o brief de ${esc(b!.date)}. O de hoje ainda não foi gerado.</p>` : ""}
