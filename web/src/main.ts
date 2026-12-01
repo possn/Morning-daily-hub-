@@ -937,8 +937,8 @@ function renderMain() {
       ${sec("tarefas", tasksCard(allTasks()))}
       ${fam() ? "" : deadlinesAlert()}
       ${highlightsCard()}
-      ${fam() ? "" : `${sec("emails", b ? emailsCard(b.emails, b.toReply) : "")}
-      ${sec("resumo", b ? fold("resumo", summaryCard(b)) : "")}
+      ${fam() ? "" : `${sec("resumo", b ? summaryCard(b) : "")}
+      ${sec("emails", b ? emailsCard(b.emails, b.toReply) : "")}
       ${sec("leituras", b ? fold("leituras", readingsCard(b.readings)) : "")}`}`;
   } else if (state.view === "compras") {
     body = `<div class="sec" id="sec-compras">${shopView()}</div>`;
@@ -1198,7 +1198,7 @@ app.addEventListener("click", async (ev) => {
     const k = t.dataset.goto;
     if (k === "escala" || k === "prazos") state.view = "calendario";
     else if (!(k === "agenda" && state.view === "calendario")) state.view = "hoje";
-    if (k === "resumo" || k === "leituras") foldOpen.add(k);
+    if (k === "leituras") foldOpen.add(k);
     renderMain();
     const el = document.getElementById(`sec-${k}`);
     if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1251,11 +1251,25 @@ async function refresh() {
   }
 }
 
+// Ecrã de abertura: some depois do primeiro desenho (fica pelo menos ~0,9 s para não piscar).
+function hideSplash() {
+  const el = document.getElementById("splash");
+  if (!el) return;
+  const wait = Math.max(0, 900 - performance.now());
+  setTimeout(() => {
+    el.classList.add("out");
+    setTimeout(() => el.remove(), 450);
+  }, wait);
+}
+
 async function boot() {
   if (!isDemo && sb) {
     const { data } = await sb.auth.getSession();
-    if (!data.session) return renderLogin();
-    if (await needsSecondFactor()) return;
+    if (!data.session) {
+      hideSplash();
+      return renderLogin();
+    }
+    if (await needsSecondFactor()) return hideSplash();
   }
   // Dono ou família (a Michele)? Guarda-se para a próxima abertura pintar logo certo.
   const who = isDemo && new URLSearchParams(location.search).has("familia") ? { role: "family" as const, weather: undefined } : await whoami();
@@ -1266,6 +1280,7 @@ async function boot() {
   }
   // 1) pinta já com a cache (abertura instantânea); 2) atualiza da rede.
   renderMain();
+  hideSplash();
   await refresh();
   void syncPush();
 }
