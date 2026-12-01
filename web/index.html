@@ -16,6 +16,17 @@
     <title>Daily Hub</title>
   </head>
   <body>
+    <!-- Ecrã de abertura (aparece logo, antes do JavaScript). -->
+    <style>
+      #splash { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+        background: #f5f0e8; transition: opacity .45s ease; }
+      #splash img { width: 112px; height: 112px; border-radius: 26px; box-shadow: 0 10px 30px rgba(60,40,20,.12); animation: splash-in .7s ease both; }
+      #splash p { margin: 0; font: 600 26px ui-serif, "New York", Georgia, serif; color: #1f1e1b; letter-spacing: .01em; animation: splash-in .7s .12s ease both; }
+      #splash.out { opacity: 0; pointer-events: none; }
+      @keyframes splash-in { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
+      @media (prefers-color-scheme: dark) { #splash { background: #1c1b18; } #splash p { color: #f2ede4; } }
+    </style>
+    <div id="splash" aria-hidden="true"><img src="./icons/daily-hub.svg" alt="" /><p>Daily Hub</p></div>
     <div id="app"></div>
     <script type="module" src="./src/main.ts"></script>
   </body>
