@@ -1002,6 +1002,7 @@ function renderMfaChallenge(factorId: string, msg = "") {
       ${header(null)}
       <p class="headline center">Escreve o código da tua app de autenticação.</p>
       ${codeForm("mfa", msg)}
+      <button class="link center" type="button" data-action="logout">Não és tu? Trocar de conta</button>
     </main>`;
   onCode("mfa", factorId, (m) => renderMfaChallenge(factorId, m));
 }
@@ -1033,6 +1034,7 @@ async function renderMfaEnroll(msg = "") {
         <img class="qr" src="${esc(data.totp.qr_code)}" alt="Código QR para outro dispositivo" width="160" height="160" />
       </section>
       ${codeForm("enroll", msg)}
+      <button class="link center" type="button" data-action="logout">Não és tu? Trocar de conta</button>
     </main>`;
   document.getElementById("copy")!.onclick = () => navigator.clipboard?.writeText(secret).catch(() => {});
   onCode("enroll", data.id, (m) => {
@@ -1229,6 +1231,7 @@ app.addEventListener("click", async (ev) => {
     notifMsg = (await enablePush()) ?? "";
   } else if (t.dataset.action === "logout") {
     clearCache();
+    state.snap = null;
     await sb?.auth.signOut();
     renderLogin();
     return;
@@ -1269,10 +1272,24 @@ async function boot() {
       hideSplash();
       return renderLogin();
     }
-    if (await needsSecondFactor()) return hideSplash();
+    // Outra pessoa entrou neste telemóvel: nada do utilizador anterior fica à vista.
+    const uid = data.session.user.id;
+    if (localStorageGet("dh:uid") !== uid) {
+      clearCache();
+      state.snap = null;
+      state.role = "owner";
+      try {
+        localStorage.removeItem("dh:role");
+      } catch {
+        /* ignore */
+      }
+      localStorageSet("dh:uid", uid);
+    }
   }
-  // Dono ou família (a Michele)? Guarda-se para a próxima abertura pintar logo certo.
-  const who = isDemo && new URLSearchParams(location.search).has("familia") ? { role: "family" as const, weather: undefined } : await whoami();
+  // Dono ou família (a Michele)? A família entra só com password; o dono precisa do código.
+  let who = isDemo && new URLSearchParams(location.search).has("familia") ? { role: "family" as const, weather: undefined } : await whoami();
+  if (who?.role !== "family" && (await needsSecondFactor())) return hideSplash();
+  if (!who && !isDemo) who = await whoami();
   if (who) {
     state.role = who.role === "family" ? "family" : "owner";
     state.weather = who.weather ?? undefined;

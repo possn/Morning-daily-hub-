@@ -229,7 +229,8 @@ export async function whoami(): Promise<{ role: "owner" | "family"; weather?: Br
   if (error || !data) return null;
   const d = data as { role: string; owner?: string; weather?: Brief["weather"] };
   familyOwner = d.role === "family" ? d.owner ?? null : null;
-  return { role: d.role === "family" ? "family" : "owner", weather: d.weather ?? undefined };
+  if (d.role !== "family" && d.role !== "owner") return null; // ainda sem segundo fator, ou conta desconhecida
+  return { role: d.role, weather: d.weather ?? undefined };
 }
 
 export async function shopList(): Promise<ShopItem[] | null> {
