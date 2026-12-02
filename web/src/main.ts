@@ -91,7 +91,7 @@ const SOURCE_LABEL: Record<CalEvent["source"], string> = { google: "Pessoal", es
 
 // ---------- componentes ----------
 
-function header(brief: Brief | null): string {
+function header(brief: Brief | null, named = true): string {
   const now = new Date();
   const { rise, set } = sunTimes(now);
   const phase = sunPhase(now, rise, set);
@@ -142,7 +142,7 @@ function header(brief: Brief | null): string {
         <text class="clock" x="${CX}" y="${CY - 22}" text-anchor="middle" aria-label="Hora atual">${hhmm(now)}</text>
       </svg>
       <p class="eyebrow">${esc(cap(now.toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long" })))}</p>
-      <h1>${greet}, ${fam() ? "Michele" : "Pedro"}</h1>
+      <h1>${greet}${named ? `, ${fam() ? "Michele" : "Pedro"}` : ""}</h1>
       ${weatherLine(brief?.weather ?? state.weather)}
       ${brief?.headline ? `<p class="headline">${esc(brief.headline)}</p>` : ""}
     </header>`;
@@ -1048,7 +1048,7 @@ async function renderMfaEnroll(msg = "") {
 function renderLogin(msg = "") {
   app.innerHTML = `
     <main class="wrap login">
-      ${header(null)}
+      ${header(null, false)}
       <p class="headline center">Entra uma vez. A sessão fica guardada neste iPhone.</p>
       <form class="card form" id="login">
         <label>Email<input name="email" type="email" autocomplete="username" required /></label>
@@ -1232,6 +1232,12 @@ app.addEventListener("click", async (ev) => {
   } else if (t.dataset.action === "logout") {
     clearCache();
     state.snap = null;
+    state.role = "owner";
+    try {
+      localStorage.removeItem("dh:role");
+    } catch {
+      /* ignore */
+    }
     await sb?.auth.signOut();
     renderLogin();
     return;
