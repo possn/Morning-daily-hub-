@@ -11,7 +11,7 @@ const MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "jul
 // \b do JavaScript só conhece ASCII ("amanhã", "cartão" falhavam): limites de palavra com letras acentuadas.
 const W = (src: string) => new RegExp(`(?<![\\p{L}\\d])(?:${src})(?![\\p{L}\\d])`, "iu");
 
-const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 function addDays(ymd: string, n: number): string {
   const d = new Date(`${ymd}T12:00:00Z`);
