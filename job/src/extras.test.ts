@@ -93,3 +93,16 @@ test("conflitos: noite do Pedro e dia da Michele no dia seguinte não se sobrep�
 test("prazos na notificação da véspera", () => {
   assert.equal(deadlineLine("2026-12-01", [{ title: "Seguro do carro", due: "2026-12-02" }, { title: "IUC", due: "2026-12-08" }]), "📌 Seguro do carro amanhã; IUC daqui a 7 dias.");
 });
+
+test("lê feeds RSS de notícias", async () => {
+  const { parseFeed } = await import("./sources/news.js");
+  const rss = `<rss><channel><item><title><![CDATA[Governo aprova &amp; orçamento]]></title><link>https://www.rtp.pt/noticias/x</link>
+    <description><![CDATA[ <img src="a.jpg"/> Texto da notícia. ]]></description><pubDate>Fri, 04 Dec 2026 13:27:11 GMT</pubDate></item>
+    <item><title>Sem ligação</title><link>javascript:x</link></item></channel></rss>`;
+  assert.deepEqual(parseFeed(rss, "RTP"), [
+    { source: "RTP", title: "Governo aprova & orçamento", description: "Texto da notícia.", link: "https://www.rtp.pt/noticias/x", date: "2026-12-04T13:27:11.000Z" },
+  ]);
+  const g = parseFeed(`<item><title>Demitiu-se responsável na APA - Público</title><link>https://news.google.com/rss/articles/abc</link></item>`, "Google Notícias");
+  assert.equal(g[0].title, "Demitiu-se responsável na APA");
+  assert.equal(g[0].source, "Público");
+});

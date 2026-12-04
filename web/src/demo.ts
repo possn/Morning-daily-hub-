@@ -42,6 +42,11 @@ export function demoBrief(): Brief {
       { id: "m2", from: "Secretariado do congresso", subject: "Submissão de resumos: último aviso", why: "Prazo na sexta", action: "Submeter o resumo", priority: "media", link: "#", task: "Submeter resumo ao congresso", due: ymd(3) },
       { id: "m3", from: "Banco", subject: "Extrato disponível", why: "Informativo", action: "Ver quando der", priority: "baixa", link: "#" },
     ],
+    news: [
+      { title: "Parlamento aprova Orçamento do Estado na votação final", summary: "Texto passou com os votos do Governo e abstenção de parte da oposição.", source: "RTP", link: "https://www.rtp.pt/noticias" },
+      { title: "Inverno: DGS reforça vacinação contra a gripe", summary: "Campanha alargada a mais grupos de risco até ao fim do mês.", source: "Público", link: "https://www.publico.pt" },
+      { title: "BCE mantém taxas de juro", summary: "Decisão vai ao encontro do esperado pelos mercados.", source: "Observador", link: "https://observador.pt" },
+    ],
     readings: [
       { pmid: "1", title: "Exemplo: oxigenoterapia conservadora em crianças ventiladas", journal: "Pediatr Crit Care Med", design: "Ensaio aleatorizado", summary: "Texto de demonstração. Aqui aparece o resumo em duas frases com o resultado principal.", details: { pergunta: "Demonstração: o alvo de SpO2 mais baixo reduz dias de ventilação?", desenho: "Ensaio aleatorizado multicêntrico (texto fictício).", populacao: "Crianças ventiladas (texto fictício).", resultados: "Texto fictício com efeito, IC 95% e p.", limitacoes: "Texto fictício.", pratica: "Texto fictício." }, link: "https://pubmed.ncbi.nlm.nih.gov/" },
       { pmid: "2", title: "Exemplo: fluidos na sépsis pediátrica", journal: "Lancet Child Adolesc Health", design: "Meta-análise", summary: "Texto de demonstração.", link: "https://pubmed.ncbi.nlm.nih.gov/" },

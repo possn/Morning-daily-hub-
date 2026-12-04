@@ -1,5 +1,5 @@
 import "./styles.css";
-import type { Brief, CalEvent, EmailItem, Reading, ReplyItem, TaskItem, Weather } from "./types";
+import type { Brief, CalEvent, EmailItem, NewsItem, Reading, ReplyItem, TaskItem, Weather } from "./types";
 import { parseSpoken } from "./voz";
 import { addTask, callFn, clearCache, updateTask, enablePush, shortcutUrl, fetchSnapshot, isDemo, pushState, readCache, sb, syncPush, whoami, shopAdd, shopClear, shopList, shopToggle, shoppingUrl, deadlineAdd, deadlineDone, deadlineDelete, mealSet, type Snapshot } from "./data";
 import { quoteOfDay } from "./stoic";
@@ -433,6 +433,30 @@ function readingsCard(items: Reading[] | undefined): string {
         )
         .join("")}</ul>
       <p class="muted small">Artigos dos últimos 7 dias no PubMed, escolhidos e resumidos pela IA a partir do resumo publicado. Confirma no artigo antes de mudar a prática.</p>
+    </section>`;
+}
+
+function newsCard(items: NewsItem[] | undefined, at?: string): string {
+  if (!items?.length) return "";
+  return `
+    <section class="card">
+      <h2>Notícias do dia</h2>
+      <ol class="list news">${items
+        .map(
+          (x) => `
+        <li>
+          <a class="row" href="${esc(safeHref(x.link))}" target="_blank" rel="noopener">
+            <span class="row-body">
+              <span class="row-title">${esc(x.title)}</span>
+              ${x.summary ? `<span class="row-note">${esc(x.summary)}</span>` : ""}
+              <span class="row-sub">${esc(x.source)}</span>
+            </span>
+            <span class="chev" aria-hidden="true">›</span>
+          </a>
+        </li>`,
+        )
+        .join("")}</ol>
+      <p class="muted small">Escolhidas pela IA entre os títulos da RTP, Público, Observador, Google Notícias e BBC${at ? `, às ${esc(time(at))}` : ""}.</p>
     </section>`;
 }
 
@@ -898,6 +922,7 @@ function sideMenu(): string {
       ${item('data-goto="tarefas"', "✅", "Tarefas", n(allTasks()))}
       ${item('data-goto="escala"', "🏥", "Escala")}
       ${fam() ? "" : item('data-goto="prazos"', "📌", "Prazos")}
+      ${!fam() && b?.news?.length ? item('data-goto="noticias"', "📰", "Notícias") : ""}
       ${!fam() && b?.readings?.length ? item('data-goto="leituras"', "📚", "Leituras", n(b.readings)) : ""}
       ${!fam() && b?.summary ? item('data-goto="resumo"', "✨", "Resumo") : ""}
       ${
@@ -943,6 +968,7 @@ function renderMain() {
       ${highlightsCard()}
       ${fam() ? "" : `${sec("resumo", b ? summaryCard(b) : "")}
       ${sec("emails", b ? emailsCard(b.emails, b.toReply) : "")}
+      ${sec("noticias", b ? newsCard(b.news, b.generatedAt) : "")}
       ${sec("leituras", b ? fold("leituras", readingsCard(b.readings)) : "")}`}`;
   } else if (state.view === "compras") {
     body = `<div class="sec" id="sec-compras">${shopView()}</div>`;
