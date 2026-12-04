@@ -194,13 +194,13 @@ type TaskRow = { id: string; title: string; due: string | null; priority: TaskIt
 const rowToTask = (r: TaskRow): TaskItem => ({ id: `a:${r.id}`, source: "app", title: r.title, due: r.due ?? undefined, priority: r.priority });
 const demoTasks: TaskItem[] = [];
 
-export async function addTask(title: string, due?: string): Promise<TaskItem | string> {
+export async function addTask(title: string, due?: string, priority: "alta" | "media" = "media"): Promise<TaskItem | string> {
   const clean = title.trim().slice(0, 300);
   if (!clean) return "Escreve a tarefa.";
   if (isDemo || !sb) {
-    return { id: `a:demo-${Date.now()}`, source: "app", title: clean, due, priority: "media" };
+    return { id: `a:demo-${Date.now()}`, source: "app", title: clean, due, priority };
   }
-  const { data, error } = await sb.from("tasks").insert({ title: clean, due: due ?? null }).select("id,title,due,priority").single();
+  const { data, error } = await sb.from("tasks").insert({ title: clean, due: due ?? null, priority }).select("id,title,due,priority").single();
   if (error) return "Não consegui guardar a tarefa.";
   return rowToTask(data as TaskRow);
 }

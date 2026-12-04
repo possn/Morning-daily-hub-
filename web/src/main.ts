@@ -1,5 +1,6 @@
 import "./styles.css";
 import type { Brief, CalEvent, EmailItem, Reading, ReplyItem, TaskItem, Weather } from "./types";
+import { parseSpoken } from "./voz";
 import { addTask, callFn, clearCache, updateTask, enablePush, shortcutUrl, fetchSnapshot, isDemo, pushState, readCache, sb, syncPush, whoami, shopAdd, shopClear, shopList, shopToggle, shoppingUrl, deadlineAdd, deadlineDone, deadlineDelete, mealSet, type Snapshot } from "./data";
 import { quoteOfDay } from "./stoic";
 import { REPEAT, daysUntil, deadlineIcon, nextDue, type Deadline } from "./home";
@@ -367,6 +368,7 @@ let emailsOpen = false;
 const draftState: Record<string, { busy?: boolean; msg?: string; link?: string; err?: boolean }> = {};
 const taskBusy = new Set<string>();
 let taskMsg = "";
+let listening = false;
 
 function draftRow(threadId: string): string {
   const st = draftState[threadId];
@@ -765,6 +767,7 @@ function tasksCard(tasks: TaskItem[]): string {
           <option value="hoje">Hoje</option>
           <option value="amanha">Amanhã</option>
         </select>
+        <button class="tbtn mic${listening ? " on" : ""}" type="button" data-action="voz" aria-label="Ditar tarefa">🎙️</button>
         <button class="tbtn add" type="submit" aria-label="Adicionar">+</button>
       </form>
       ${
@@ -804,7 +807,7 @@ function tasksCard(tasks: TaskItem[]): string {
               })
               .join("")}</ul>`
       }
-      ${taskMsg ? `<p class="act err">${esc(taskMsg)}</p>` : ""}
+      ${taskMsg ? `<p class="act ${/^(A ouvir|🛒|Toca)/u.test(taskMsg) ? "muted" : "err"}">${esc(taskMsg)}</p>` : ""}
     </section>`;
 }
 
@@ -871,7 +874,7 @@ function footer(): string {
         b ? `Brief gerado às ${time(b.generatedAt)}${b.aiUsed ? "" : " (sem IA)"}${lastOutlook}` : "Ainda não há brief para hoje."
       }</p>
       ${notifRow()}`}
-      ${!isDemo && !fam() ? `<button class="link" data-action="atalho">📋 Copiar ligação para o Atalho</button>${atalhoMsg ? `<p class="muted">${esc(atalhoMsg)}</p>` : ""}` : ""}
+      ${!isDemo && !fam() ? `<button class="link" data-action="atalho">📋 Copiar ligação para o Atalho</button><button class="link" data-action="atalho-voz">🎙️ Copiar ligação do Atalho de voz</button>${atalhoMsg ? `<p class="muted">${esc(atalhoMsg)}</p>` : ""}` : ""}
       ${!isDemo ? `<button class="link" data-action="logout">Terminar sessão</button>` : ""}
     </footer>`;
 }
@@ -903,6 +906,7 @@ function sideMenu(): string {
           : `<p class="side-sec">Definições</p>
       ${fam() || pushState() === "ligadas" || pushState() === "indisponivel" ? "" : item('data-action="notif"', "🔔", "Ativar notificação")}
       ${fam() ? "" : item('data-action="atalho"', "📋", "Copiar ligação do Atalho")}
+      ${fam() ? "" : item('data-action="atalho-voz"', "🎙️", "Ligação do Atalho de voz")}
       ${item('data-action="logout"', "↪︎", "Terminar sessão")}`
       }
     </nav>`;
@@ -1216,6 +1220,19 @@ app.addEventListener("click", async (ev) => {
     const [y, m] = state.month.split("-").map(Number);
     const d = new Date(y, m - 1 + Number(t.dataset.month), 1);
     state.month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  } else if (t.dataset.action === "voz") {
+    return startVoice();
+  } else if (t.dataset.action === "atalho-voz") {
+    const url = (await shortcutUrl())?.replace("/ingest-outlook?", "/nova-tarefa?");
+    if (!url) atalhoMsg = "Não consegui obter a ligação. Fecha e abre a app.";
+    else {
+      try {
+        await navigator.clipboard.writeText(url);
+        atalhoMsg = "Copiada. Cola-a no passo «Obter conteúdo do URL» do Atalho «Nova tarefa».";
+      } catch {
+        atalhoMsg = url;
+      }
+    }
   } else if (t.dataset.action === "atalho") {
     const url = await shortcutUrl();
     if (!url) atalhoMsg = "Não consegui obter a ligação. Fecha e abre a app.";
@@ -1269,6 +1286,82 @@ function hideSplash() {
     el.classList.add("out");
     setTimeout(() => el.remove(), 450);
   }, wait);
+}
+
+// ---------- ditar uma tarefa ----------
+// Usa o reconhecimento de voz do Safari quando existe; senão abre o teclado, que tem o 🎙️ do ditado do iOS.
+type Rec = { lang: string; interimResults: boolean; maxAlternatives: number; start(): void; stop(): void;
+  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: ((e: { error: string }) => void) | null; onend: (() => void) | null };
+
+function taskInput(): HTMLInputElement | null {
+  return document.querySelector<HTMLInputElement>('form[data-form="task"] input[name="title"]');
+}
+
+function startVoice() {
+  const W = window as unknown as { SpeechRecognition?: new () => Rec; webkitSpeechRecognition?: new () => Rec };
+  const Ctor = W.SpeechRecognition ?? W.webkitSpeechRecognition;
+  if (!Ctor || listening) {
+    taskMsg = Ctor ? "" : "Toca no 🎙️ do teclado e dita a tarefa.";
+    renderMain();
+    taskInput()?.focus();
+    return;
+  }
+  const rec = new Ctor();
+  rec.lang = "pt-PT";
+  rec.interimResults = false;
+  rec.maxAlternatives = 1;
+  let heard = "";
+  rec.onresult = (e) => {
+    heard = e.results[0]?.[0]?.transcript ?? "";
+  };
+  rec.onerror = (e) => {
+    taskMsg = e.error === "not-allowed" || e.error === "service-not-allowed"
+      ? "Sem acesso ao microfone. Toca no 🎙️ do teclado e dita a tarefa."
+      : "Não ouvi nada. Tenta outra vez.";
+  };
+  rec.onend = () => {
+    listening = false;
+    void handleSpoken(heard);
+  };
+  listening = true;
+  taskMsg = "A ouvir… diz, por exemplo, «amanhã ligar ao seguro».";
+  renderMain();
+  try {
+    rec.start();
+  } catch {
+    listening = false;
+    taskMsg = "Toca no 🎙️ do teclado e dita a tarefa.";
+    renderMain();
+    taskInput()?.focus();
+  }
+}
+
+async function handleSpoken(heard: string) {
+  const today = ymd(new Date());
+  const p = heard ? parseSpoken(heard, today) : null;
+  if (!p) {
+    if (heard) taskMsg = `Não percebi «${heard}».`;
+    renderMain();
+    return;
+  }
+  if (p.kind === "shop") {
+    const added = [];
+    for (const x of p.items) {
+      const it = await shopAdd(x);
+      if (it) added.push(it);
+    }
+    if (state.shop) state.shop = [...state.shop, ...added];
+    taskMsg = added.length ? `🛒 Na lista de compras: ${p.items.join(", ")}.` : "Não consegui guardar na lista de compras.";
+  } else {
+    const r = await addTask(p.title, p.due, p.priority);
+    if (typeof r === "string") taskMsg = r;
+    else {
+      taskMsg = "";
+      if (state.snap) state.snap.tasks = [...(state.snap.tasks ?? []), r];
+    }
+  }
+  renderMain();
 }
 
 async function boot() {
@@ -1357,8 +1450,12 @@ app.addEventListener("submit", async (ev) => {
   const fd = new FormData(form);
   const when = String(fd.get("when") ?? "");
   const today = ymd(new Date());
-  const due = when === "hoje" ? today : when === "amanha" ? addDays(today, 1) : undefined;
-  const r = await addTask(String(fd.get("title") ?? ""), due);
+  const typed = String(fd.get("title") ?? "");
+  // "amanhã ligar ao seguro" também funciona escrito: a data sai da frase se não escolheres outra.
+  const p = parseSpoken(typed, today);
+  const spoken = p?.kind === "task" ? p : null;
+  const due = when === "hoje" ? today : when === "amanha" ? addDays(today, 1) : spoken?.due;
+  const r = await addTask(spoken?.title ?? typed, due, spoken?.priority);
   if (typeof r === "string") taskMsg = r;
   else {
     taskMsg = "";
