@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { config } from "./config.js";
-import type { Brief, CalEvent, Reading, TaskItem } from "./types.js";
+import type { Brief, CalEvent, Reading, TaskItem, Weather } from "./types.js";
 import { addDays, localDate } from "./time.js";
 import { DUTY, PERSONAL, SPOUSE } from "./weekly.js";
 
@@ -94,4 +94,22 @@ export async function cachedReadings(
     await sb.from("app_config").upsert({ key: "readings", value: JSON.stringify({ date: today, items }), updated_at: new Date().toISOString() });
   }
   return { items: items.length ? items : (saved.items ?? []), fresh: items.length > 0 };
+}
+
+/** Se a previsão falhar, usa a do último brief (só os dias de hoje em diante). */
+export async function lastWeather(today: string): Promise<Weather | undefined> {
+  const { url, serviceKey, ownerUserId } = config.supabase;
+  if (!url || !serviceKey || !ownerUserId) return undefined;
+  const sb = createClient(url, serviceKey, { auth: { persistSession: false } });
+  const { data } = await sb
+    .from("briefs")
+    .select("payload")
+    .eq("user_id", ownerUserId)
+    .not("payload->weather", "is", null)
+    .order("brief_date", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const w = (data?.payload as Brief | undefined)?.weather;
+  const days = (w?.days ?? []).filter((d) => d.date >= today);
+  return w && days.length ? { ...w, days } : undefined;
 }
