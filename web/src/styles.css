@@ -349,6 +349,9 @@ body.menu-open { overflow: hidden; }
   border: 0; border-radius: 10px; padding: 9px 8px; -webkit-appearance: none; appearance: none;
 }
 .tbtn.add { background: var(--accent); color: #fff; font-size: 20px; flex: none; }
+.tbtn.mic { flex: none; font-size: 17px; }
+.tbtn.mic.on { background: var(--accent-soft); animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { transform: scale(1.12); } }
 
 .card .subhead {
   margin: 14px 0 4px;
