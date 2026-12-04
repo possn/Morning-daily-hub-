@@ -20,6 +20,23 @@ function describe(code: number): { label: string; emoji: string } {
   return { label: "Variável", emoji: "🌥️" };
 }
 
+// Falhas de rede pontuais ("fetch failed") acontecem: tenta até 4 vezes, com 10 s de limite cada.
+async function fetchRetry(url: string, tries = 4): Promise<Response> {
+  let last: unknown;
+  for (let i = 0; i < tries; i++) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+      if (res.ok) return res;
+      last = new Error(`Open-Meteo HTTP ${res.status}`);
+      if (res.status < 500 && res.status !== 429) break;
+    } catch (e) {
+      last = e;
+    }
+    if (i < tries - 1) await new Promise((r) => setTimeout(r, [2_000, 5_000, 10_000][i] ?? 10_000));
+  }
+  throw last;
+}
+
 export async function fetchWeather(): Promise<Weather> {
   const q = new URLSearchParams({
     latitude: String(LAT),
@@ -28,8 +45,7 @@ export async function fetchWeather(): Promise<Weather> {
     timezone: "Europe/Lisbon",
     forecast_days: "8",
   });
-  const res = await fetch(`https://api.open-meteo.com/v1/forecast?${q}`);
-  if (!res.ok) throw new Error(`Open-Meteo HTTP ${res.status}`);
+  const res = await fetchRetry(`https://api.open-meteo.com/v1/forecast?${q}`);
   const d = (await res.json()) as {
     daily: {
       time: string[];

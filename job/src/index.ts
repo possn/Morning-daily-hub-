@@ -5,7 +5,7 @@ import { fetchCalendarEvents, fetchEmails, fetchToReply, type RawEmail } from ".
 import { fetchNotionTasks } from "./sources/notion.js";
 import { fetchObsidianTasks } from "./sources/obsidian.js";
 import { buildWithAI } from "./ai.js";
-import { cachedReadings, fetchAppTasks, fetchDeviceEvents, saveBrief } from "./store.js";
+import { cachedReadings, fetchAppTasks, fetchDeviceEvents, lastWeather, saveBrief } from "./store.js";
 import { fetchWeather } from "./sources/weather.js";
 import { isSundayEvening, maybeSendWeekly } from "./weekly.js";
 import { maybeSendEvening } from "./evening.js";
@@ -35,7 +35,16 @@ async function main() {
     attempt<ReplyItem[]>("responder", [], () => fetchToReply(), sources),
     config.notion.token ? attempt<TaskItem[]>("notion", [], fetchNotionTasks, sources) : ((sources.notion = "desligado"), []),
     config.obsidian.vaultPath ? attempt<TaskItem[]>("obsidian", [], fetchObsidianTasks, sources) : ((sources.obsidian = "desligado"), []),
-    attempt<Weather | undefined>("tempo", undefined, fetchWeather, sources),
+    attempt<Weather | undefined>("tempo", undefined, async () => {
+      try {
+        return await fetchWeather();
+      } catch (e) {
+        const w = await lastWeather(today);
+        if (!w) throw e;
+        console.warn(`[tempo] previsão em falta (${(e as Error).message}); uso a do último brief`);
+        return w;
+      }
+    }, sources),
     attempt<TaskItem[]>("tarefas", [], fetchAppTasks, sources),
   ]);
   // Bancos e calendário da família vêm do iPhone (não do Google): só para o cabeçalho e para a IA.
