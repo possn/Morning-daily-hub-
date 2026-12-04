@@ -90,7 +90,15 @@ export interface Brief {
   toReply?: ReplyItem[]; // com estrela ou sem resposta há mais de 2 dias
   weather?: Weather;
   readings?: Reading[]; // leituras da semana (PubMed), renovadas ao domingo
+  news?: NewsItem[]; // as 5 notícias mais importantes do dia
   tasks: TaskItem[];
   sources: Record<string, "ok" | "erro" | "desligado">;
   aiUsed: boolean;
+}
+
+export interface NewsItem {
+  title: string;
+  summary: string;
+  source: string;
+  link: string;
 }

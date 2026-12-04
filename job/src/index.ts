@@ -7,10 +7,11 @@ import { fetchObsidianTasks } from "./sources/obsidian.js";
 import { buildWithAI } from "./ai.js";
 import { cachedReadings, fetchAppTasks, fetchDeviceEvents, lastWeather, saveBrief } from "./store.js";
 import { fetchWeather } from "./sources/weather.js";
+import { fetchNews } from "./sources/news.js";
 import { isSundayEvening, maybeSendWeekly } from "./weekly.js";
 import { maybeSendEvening } from "./evening.js";
 import { fetchReadings } from "./sources/readings.js";
-import type { Brief, CalEvent, Reading, ReplyItem, TaskItem, Weather } from "./types.js";
+import type { Brief, CalEvent, Reading, NewsItem, ReplyItem, TaskItem, Weather } from "./types.js";
 
 async function attempt<T>(name: string, fallback: T, fn: () => Promise<T>, status: Brief["sources"]): Promise<T> {
   try {
@@ -29,7 +30,7 @@ async function main() {
   const today = localDate();
   const sources: Brief["sources"] = {};
 
-  const [events, emails, toReply, notion, obsidian, weather, appTasks] = await Promise.all([
+  const [events, emails, toReply, notion, obsidian, weather, appTasks, news] = await Promise.all([
     attempt<CalEvent[]>("calendario", [], () => fetchCalendarEvents(today), sources),
     attempt<RawEmail[]>("gmail", [], fetchEmails, sources),
     attempt<ReplyItem[]>("responder", [], () => fetchToReply(), sources),
@@ -46,6 +47,7 @@ async function main() {
       }
     }, sources),
     attempt<TaskItem[]>("tarefas", [], fetchAppTasks, sources),
+    attempt<NewsItem[]>("noticias", [], fetchNews, sources),
   ]);
   // Bancos e calendário da família vêm do iPhone (não do Google): só para o cabeçalho e para a IA.
   const device = await attempt<CalEvent[]>("iphone", [], () => fetchDeviceEvents(today), sources);
@@ -88,6 +90,7 @@ async function main() {
     toReply,
     weather,
     readings: readings.items,
+    news,
     tasks: tasks.slice(0, 8),
     sources,
     aiUsed: false,
