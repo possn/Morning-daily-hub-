@@ -440,7 +440,7 @@ function newsCard(items: NewsItem[] | undefined, at?: string): string {
   if (!items?.length) return "";
   return `
     <section class="card">
-      <h2>Notícias do dia</h2>
+      <h2>📰 Notícias do dia <span class="count">${items.length}</span></h2>
       <ol class="list news">${items
         .map(
           (x) => `
@@ -963,12 +963,12 @@ function renderMain() {
       ${stale && !fam() ? `<p class="stale">A mostrar o brief de ${esc(b!.date)}. O de hoje ainda não foi gerado.</p>` : ""}
       ${weekStrip()}
       ${sec("agenda", agenda(dia, titulo))}
+      ${fam() || !b ? "" : sec("noticias", fold("noticias", newsCard(b.news, b.generatedAt)))}
       ${sec("tarefas", tasksCard(allTasks()))}
       ${fam() ? "" : deadlinesAlert()}
       ${highlightsCard()}
       ${fam() ? "" : `${sec("resumo", b ? summaryCard(b) : "")}
       ${sec("emails", b ? emailsCard(b.emails, b.toReply) : "")}
-      ${sec("noticias", b ? newsCard(b.news, b.generatedAt) : "")}
       ${sec("leituras", b ? fold("leituras", readingsCard(b.readings)) : "")}`}`;
   } else if (state.view === "compras") {
     body = `<div class="sec" id="sec-compras">${shopView()}</div>`;
@@ -1230,7 +1230,7 @@ app.addEventListener("click", async (ev) => {
     const k = t.dataset.goto;
     if (k === "escala" || k === "prazos") state.view = "calendario";
     else if (!(k === "agenda" && state.view === "calendario")) state.view = "hoje";
-    if (k === "leituras") foldOpen.add(k);
+    if (k === "leituras" || k === "noticias") foldOpen.add(k);
     renderMain();
     const el = document.getElementById(`sec-${k}`);
     if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
