@@ -5,10 +5,10 @@ import { fetchCalendarEvents, fetchEmails, fetchToReply, type RawEmail } from ".
 import { fetchNotionTasks } from "./sources/notion.js";
 import { fetchObsidianTasks } from "./sources/obsidian.js";
 import { buildWithAI } from "./ai.js";
-import { cachedReadings, fetchAppTasks, fetchDeviceEvents, lastWeather, saveBrief } from "./store.js";
+import { accumulateReadings, fetchAppTasks, fetchDeviceEvents, lastWeather, saveBrief } from "./store.js";
 import { fetchWeather } from "./sources/weather.js";
 import { fetchNews } from "./sources/news.js";
-import { isSundayEvening, maybeSendWeekly } from "./weekly.js";
+import { maybeSendWeekly } from "./weekly.js";
 import { maybeSendEvening } from "./evening.js";
 import { fetchReadings } from "./sources/readings.js";
 import type { Brief, CalEvent, Reading, NewsItem, ReplyItem, TaskItem, Weather } from "./types.js";
@@ -55,11 +55,10 @@ async function main() {
   const agenda = [...events, ...device.filter((e) => !known.has(`${e.title.trim().toLowerCase()}|${e.start.slice(0, 10)}`))]
     .sort((a, b) => a.start.localeCompare(b.start));
   const tasks = [...appTasks, ...notion, ...obsidian];
-  const refreshReadings = process.env.FORCE_WEEKLY === "1" || process.env.FORCE_READINGS === "1" || isSundayEvening();
-  const readings = await attempt<{ items: Reading[]; fresh: boolean }>(
+  const readings = await attempt<{ items: Reading[]; fresh: number }>(
     "leituras",
-    { items: [], fresh: false },
-    () => cachedReadings(today, refreshReadings, fetchReadings, process.env.FORCE_READINGS === "1"),
+    { items: [], fresh: 0 },
+    () => accumulateReadings(today, (exclude, max) => fetchReadings(7, exclude, max), process.env.FORCE_READINGS === "1"),
     sources,
   );
 
@@ -116,7 +115,7 @@ async function main() {
     await saveBrief(brief);
     console.log(`Brief de ${today} guardado. Fontes:`, sources);
     try {
-      console.log("Resumo da semana:", await maybeSendWeekly(today, weather, readings.fresh ? readings.items.length : 0));
+      console.log("Resumo da semana:", await maybeSendWeekly(today, weather, readings.items.length));
     } catch (err) {
       console.error("[semana] falhou:", (err as Error).message);
     }

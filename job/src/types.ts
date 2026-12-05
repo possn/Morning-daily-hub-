@@ -89,7 +89,7 @@ export interface Brief {
   emails: EmailItem[];
   toReply?: ReplyItem[]; // com estrela ou sem resposta há mais de 2 dias
   weather?: Weather;
-  readings?: Reading[]; // leituras da semana (PubMed), renovadas ao domingo
+  readings?: Reading[]; // leituras por ler (PubMed): 3 novas por dia, ficam até serem marcadas como lidas
   news?: NewsItem[]; // as 5 notícias mais importantes do dia
   tasks: TaskItem[];
   sources: Record<string, "ok" | "erro" | "desligado">;

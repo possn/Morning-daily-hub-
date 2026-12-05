@@ -79,7 +79,7 @@ export async function maybeSendWeekly(today: string, weather?: Weather, readings
   if (error) throw new Error(`Supabase: ${error.code ?? "erro"}`);
 
   const msg = composeWeek(today, rows ?? [], weather);
-  if (readings) msg.body += ` Leituras: ${readings} ${readings === 1 ? "artigo novo" : "artigos novos"} na app.`;
+  if (readings) msg.body += ` Leituras: ${readings} ${readings === 1 ? "artigo" : "artigos"} por ler na app.`;
   const sent = await sendPush(sb, cfg, ownerUserId, msg);
   if (sent) await setConfig(sb, "last_week_push", today);
   return `enviado a ${sent}`;

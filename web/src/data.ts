@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { Brief, CalEvent, TaskItem } from "./types";
+import type { Brief, CalEvent, Reading, TaskItem } from "./types";
 import { demoBrief, demoOutlook } from "./demo";
 import { sectionOf, type ShopItem } from "./shopping";
 import type { Deadline, Meal } from "./home";
@@ -21,6 +21,7 @@ export interface Snapshot {
   tasks?: TaskItem[]; // tarefas guardadas na própria app (por fazer)
   deadlines?: Deadline[]; // prazos da casa e da família
   meals?: Meal[]; // jantares planeados (desta semana em diante)
+  readings?: Reading[]; // leituras por ler (ficam até serem marcadas como lidas)
   fetchedAt: string;
 }
 
@@ -130,7 +131,7 @@ export async function fetchSnapshot(): Promise<Snapshot> {
   since.setHours(0, 0, 0, 0);
   const monday = new Date(since);
   monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
-  const [b, o, t, dl, ml] = await Promise.all([
+  const [b, o, t, dl, ml, rd] = await Promise.all([
     sb.from("briefs").select("payload").order("brief_date", { ascending: false }).limit(1).maybeSingle(),
     sb
       .from("outlook_events")
@@ -141,6 +142,7 @@ export async function fetchSnapshot(): Promise<Snapshot> {
     sb.from("tasks").select("id,title,due,priority").is("done_at", null).order("due", { ascending: true, nullsFirst: false }).limit(200),
     sb.from("deadlines").select("id,title,due,every_months").order("due").limit(200),
     sb.from("meals").select("day,text").gte("day", monday.toLocaleDateString("en-CA")).order("day").limit(30),
+    sb.from("readings").select("item").is("seen_at", null).order("added_at", { ascending: false }).limit(30),
   ]);
   if (b.error) throw b.error;
   if (o.error) throw o.error;
@@ -159,10 +161,19 @@ export async function fetchSnapshot(): Promise<Snapshot> {
     tasks: t.error ? [] : (t.data ?? []).map(rowToTask),
     deadlines: dl.error ? [] : ((dl.data ?? []) as Deadline[]),
     meals: ml.error ? [] : ((ml.data ?? []) as Meal[]),
+    // Sem a tabela, usa as leituras que vêm no brief.
+    ...(rd.error ? {} : { readings: (rd.data ?? []).map((r) => r.item as Reading) }),
     fetchedAt: new Date().toISOString(),
   };
   writeCache(snap);
   return snap;
+}
+
+/** Marca uma leitura como lida: deixa de aparecer. */
+export async function readingSeen(pmid: string): Promise<boolean> {
+  if (isDemo || !sb) return true;
+  const { error } = await sb.from("readings").update({ seen_at: new Date().toISOString() }).eq("pmid", pmid);
+  return !error;
 }
 
 // Ligação do Atalho do iOS, já com o token (só para sessões com segundo fator).

@@ -97,11 +97,11 @@ const Pick = z.object({
         pratica: z.string().describe("Implicação prática para cuidados intensivos pediátricos e grau de confiança (ex.: muda a prática / gera hipótese), 1–2 frases"),
       }),
     }),
-  ).describe("Os 5 artigos mais relevantes para a prática em cuidados intensivos pediátricos, por ordem"),
+  ).describe("Os artigos mais relevantes para a prática em cuidados intensivos pediátricos, por ordem (no máximo o número pedido; lista vazia se nenhum valer a pena)"),
 });
 
 /** Procura os artigos dos últimos 7 dias e escolhe até 5. */
-export async function fetchReadings(days = 7): Promise<Reading[]> {
+export async function fetchReadings(days = 7, exclude: Set<string> = new Set(), max = 5): Promise<Reading[]> {
   const search = (await (await eutils("esearch.fcgi", {
     term: QUERY,
     retmode: "json",
@@ -110,7 +110,8 @@ export async function fetchReadings(days = 7): Promise<Reading[]> {
     datetype: "edat",
     sort: "relevance",
   })).json()) as { esearchresult?: { idlist?: string[] } };
-  const ids = search.esearchresult?.idlist ?? [];
+  // Os já mostrados (lidos ou por ler) não voltam.
+  const ids = (search.esearchresult?.idlist ?? []).filter((id) => !exclude.has(id));
   if (!ids.length) return [];
 
   const xml = await (await eutils("efetch.fcgi", { id: ids.join(","), retmode: "xml" })).text();
@@ -148,13 +149,13 @@ export async function fetchReadings(days = 7): Promise<Reading[]> {
           "população pediátrica crítica. Evita relatos de caso e estudos pequenos sem impacto prático. " +
           "Resume só o que está no resumo do artigo, sem extrapolar nem inventar números. " +
           "Se um dado não estiver no resumo, escreve «não referido no resumo». Português europeu, linguagem técnica médica.",
-        messages: [{ role: "user", content: JSON.stringify(input) }],
+        messages: [{ role: "user", content: `Escolhe no máximo ${max}.\n${JSON.stringify(input)}` }],
       });
       const picked = (res.parsed_output?.items ?? []).flatMap((x) => {
         const a = byId.get(x.pmid);
         return a ? [toReading(a, x.design, x.summary, x.details)] : [];
       });
-      if (picked.length) return picked.slice(0, 5);
+      return picked.slice(0, max);
     } catch (err) {
       console.error("[leituras] IA falhou:", (err as Error).message);
     }
@@ -164,6 +165,6 @@ export async function fetchReadings(days = 7): Promise<Reading[]> {
   return articles
     .map((a) => ({ a, d: designOf(a.types) }))
     .sort((x, y) => (rank.indexOf(x.d) + 1 || 99) - (rank.indexOf(y.d) + 1 || 99))
-    .slice(0, 5)
+    .slice(0, max)
     .map(({ a, d }) => toReading(a, d, a.abstract.split(/(?<=\.)\s/).slice(0, 2).join(" ")));
 }
