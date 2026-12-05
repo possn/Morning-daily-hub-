@@ -70,30 +70,41 @@ export async function fetchAppTasks(): Promise<TaskItem[]> {
 }
 
 /**
- * Leituras da semana guardadas em app_config («readings»), para não pesquisar o PubMed a cada corrida.
- * Renova ao domingo à noite, quando não há nada guardado ou quando o que há tem mais de 7 dias.
+ * Leituras acumuladas na tabela «readings»: uma vez por dia procura artigos novos no PubMed
+ * (até 3, nunca os já mostrados) e junta-os aos que estão por ler. Saem da lista quando o Pedro
+ * os marca como lidos na app (seen_at).
  */
-export async function cachedReadings(
+export async function accumulateReadings(
   today: string,
-  refreshNow: boolean,
-  fetcher: () => Promise<Reading[]>,
+  fetcher: (exclude: Set<string>, max: number) => Promise<Reading[]>,
   force = false,
-): Promise<{ items: Reading[]; fresh: boolean }> {
-  const { url, serviceKey } = config.supabase;
-  if (!url || !serviceKey) return { items: await fetcher(), fresh: true };
+): Promise<{ items: Reading[]; fresh: number }> {
+  const { url, serviceKey, ownerUserId } = config.supabase;
+  if (!url || !serviceKey || !ownerUserId) return { items: await fetcher(new Set(), 5), fresh: 0 };
   const sb = createClient(url, serviceKey, { auth: { persistSession: false } });
-  const { data } = await sb.from("app_config").select("value").eq("key", "readings").maybeSingle();
-  let saved: { date?: string; items?: Reading[] } = {};
-  try {
-    saved = data?.value ? JSON.parse(data.value as string) : {};
-  } catch { /* valor antigo inválido */ }
-  const old = !saved.date || saved.date <= new Date(Date.parse(`${today}T12:00:00Z`) - 7 * 864e5).toISOString().slice(0, 10);
-  if (!force && !old && !(refreshNow && saved.date !== today)) return { items: saved.items ?? [], fresh: false };
-  const items = await fetcher();
-  if (items.length) {
-    await sb.from("app_config").upsert({ key: "readings", value: JSON.stringify({ date: today, items }), updated_at: new Date().toISOString() });
+  const { data: checked } = await sb.from("app_config").select("value").eq("key", "readings_checked").maybeSingle();
+  let fresh = 0;
+  if (force || checked?.value !== today) {
+    const { data: known, error } = await sb.from("readings").select("pmid").eq("user_id", ownerUserId).limit(5000);
+    if (error) throw new Error(`Supabase: ${error.code ?? "erro"}`);
+    const items = await fetcher(new Set((known ?? []).map((r) => r.pmid as string)), 3);
+    if (items.length) {
+      const { error: insErr } = await sb
+        .from("readings")
+        .upsert(items.map((item) => ({ user_id: ownerUserId, pmid: item.pmid, item })), { onConflict: "user_id,pmid", ignoreDuplicates: true });
+      if (insErr) throw new Error(`Supabase: ${insErr.code ?? "erro"}`);
+    }
+    fresh = items.length;
+    await sb.from("app_config").upsert({ key: "readings_checked", value: today, updated_at: new Date().toISOString() });
   }
-  return { items: items.length ? items : (saved.items ?? []), fresh: items.length > 0 };
+  const { data } = await sb
+    .from("readings")
+    .select("item")
+    .eq("user_id", ownerUserId)
+    .is("seen_at", null)
+    .order("added_at", { ascending: false })
+    .limit(20);
+  return { items: (data ?? []).map((r) => r.item as Reading), fresh };
 }
 
 /** Se a previsão falhar, usa a do último brief (só os dias de hoje em diante). */

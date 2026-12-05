@@ -1,7 +1,7 @@
 import "./styles.css";
 import type { Brief, CalEvent, EmailItem, NewsItem, Reading, ReplyItem, TaskItem, Weather } from "./types";
 import { parseSpoken } from "./voz";
-import { addTask, callFn, clearCache, updateTask, enablePush, shortcutUrl, fetchSnapshot, isDemo, pushState, readCache, sb, syncPush, whoami, shopAdd, shopClear, shopList, shopToggle, shoppingUrl, deadlineAdd, deadlineDone, deadlineDelete, mealSet, type Snapshot } from "./data";
+import { readingSeen, addTask, callFn, clearCache, updateTask, enablePush, shortcutUrl, fetchSnapshot, isDemo, pushState, readCache, sb, syncPush, whoami, shopAdd, shopClear, shopList, shopToggle, shoppingUrl, deadlineAdd, deadlineDone, deadlineDelete, mealSet, type Snapshot } from "./data";
 import { quoteOfDay } from "./stoic";
 import { REPEAT, daysUntil, deadlineIcon, nextDue, type Deadline } from "./home";
 import { shopCard, type ShopItem } from "./shopping";
@@ -410,11 +410,14 @@ function readingDetails(r: Reading): string {
     <p class="act"><button class="link" data-reading="${esc(r.pmid)}">Fechar resumo</button> · <a class="link" href="${esc(safeHref(r.link))}" target="_blank" rel="noopener">Abrir no PubMed</a></p>`;
 }
 
+/** Leituras por ler: as da tabela (acumulam até serem marcadas) ou, sem ela, as do brief. */
+const toRead = (): Reading[] => state.snap?.readings ?? state.snap?.brief?.readings ?? [];
+
 function readingsCard(items: Reading[] | undefined): string {
   if (!items?.length) return "";
   return `
     <section class="card">
-      <h2>Leituras da semana <span class="count">${items.length}</span></h2>
+      <h2>Leituras por ler <span class="count">${items.length}</span></h2>
       <ul class="list">${items
         .map(
           (r) => `
@@ -429,10 +432,11 @@ function readingsCard(items: Reading[] | undefined): string {
           </a>
           ${r.details ? readingDetails(r) : ""}
           ${quickTask(`r:${r.pmid}`, `Ler: ${r.title.length > 110 ? `${r.title.slice(0, 107)}…` : r.title}`, undefined, "Guardar para ler", false)}
+          <p class="act"><button class="link" data-action="lido" data-pmid="${esc(r.pmid)}">✓ Já li, tirar da lista</button></p>
         </li>`,
         )
         .join("")}</ul>
-      <p class="muted small">Artigos dos últimos 7 dias no PubMed, escolhidos e resumidos pela IA a partir do resumo publicado. Confirma no artigo antes de mudar a prática.</p>
+      <p class="muted small">Até 3 artigos novos por dia do PubMed, escolhidos e resumidos pela IA a partir do resumo publicado. Ficam aqui até os marcares como lidos. Confirma no artigo antes de mudar a prática.</p>
     </section>`;
 }
 
@@ -923,7 +927,7 @@ function sideMenu(): string {
       ${item('data-goto="escala"', "🏥", "Escala")}
       ${fam() ? "" : item('data-goto="prazos"', "📌", "Prazos")}
       ${!fam() && b?.news?.length ? item('data-goto="noticias"', "📰", "Notícias") : ""}
-      ${!fam() && b?.readings?.length ? item('data-goto="leituras"', "📚", "Leituras", n(b.readings)) : ""}
+      ${!fam() && toRead().length ? item('data-goto="leituras"', "📚", "Leituras", n(toRead())) : ""}
       ${!fam() && b?.summary ? item('data-goto="resumo"', "✨", "Resumo") : ""}
       ${
         isDemo
@@ -969,7 +973,7 @@ function renderMain() {
       ${highlightsCard()}
       ${fam() ? "" : `${sec("resumo", b ? summaryCard(b) : "")}
       ${sec("emails", b ? emailsCard(b.emails, b.toReply) : "")}
-      ${sec("leituras", b ? fold("leituras", readingsCard(b.readings)) : "")}`}`;
+      ${sec("leituras", fold("leituras", readingsCard(toRead())))}`}`;
   } else if (state.view === "compras") {
     body = `<div class="sec" id="sec-compras">${shopView()}</div>`;
   } else {
@@ -1246,6 +1250,13 @@ app.addEventListener("click", async (ev) => {
     const [y, m] = state.month.split("-").map(Number);
     const d = new Date(y, m - 1 + Number(t.dataset.month), 1);
     state.month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  } else if (t.dataset.action === "lido" && t.dataset.pmid && state.snap) {
+    const pmid = t.dataset.pmid;
+    if (await readingSeen(pmid)) {
+      const keep = (xs?: Reading[]) => xs?.filter((r) => r.pmid !== pmid);
+      state.snap.readings = keep(state.snap.readings);
+      if (state.snap.brief) state.snap.brief.readings = keep(state.snap.brief.readings);
+    }
   } else if (t.dataset.action === "voz") {
     return startVoice();
   } else if (t.dataset.action === "atalho-voz") {
