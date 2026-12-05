@@ -16,7 +16,7 @@ const CRITICAL =
 export const QUERY = [
   "(",
   '"Pediatr Crit Care Med"[ta]',
-  ` OR (("Intensive Care Med"[ta] OR "Crit Care Med"[ta] OR "Crit Care"[ta] OR "Am J Respir Crit Care Med"[ta] OR "N Engl J Med"[ta] OR "JAMA"[ta] OR "Lancet"[ta] OR "Resuscitation"[ta]) AND ${PEDIATRIC})`,
+  ` OR (("Intensive Care Med"[ta] OR "Crit Care Med"[ta] OR "Crit Care"[ta] OR "Am J Respir Crit Care Med"[ta] OR "N Engl J Med"[ta] OR "JAMA"[ta] OR "Lancet"[ta] OR "Resuscitation"[ta]) AND ${PEDIATRIC} AND ${CRITICAL})`,
   ` OR (("Lancet Child Adolesc Health"[ta] OR "JAMA Pediatr"[ta] OR "Pediatrics"[ta] OR "Arch Dis Child"[ta]) AND ${CRITICAL})`,
   ")",
   " AND hasabstract",
@@ -147,6 +147,8 @@ export async function fetchReadings(days = 7, exclude: Set<string> = new Set(), 
           "Escolhes leituras semanais para um médico de cuidados intensivos pediátricos em Portugal. " +
           "Prioriza: ensaios aleatorizados, meta-análises, recomendações e grandes coortes com impacto na prática; " +
           "população pediátrica crítica. Evita relatos de caso e estudos pequenos sem impacto prático. " +
+          "Só artigos sobre crianças em estado crítico (UCI pediátrica ou neonatal, emergência, ventilação, sépsis, reanimação, transporte, ética em cuidados intensivos); " +
+          "exclui vacinação, prevenção em ambulatório e saúde pública geral. Se houver menos artigos relevantes do que o pedido, devolve menos (ou nenhum). " +
           "Resume só o que está no resumo do artigo, sem extrapolar nem inventar números. " +
           "Se um dado não estiver no resumo, escreve «não referido no resumo». Português europeu, linguagem técnica médica.",
         messages: [{ role: "user", content: `Escolhe no máximo ${max}.\n${JSON.stringify(input)}` }],

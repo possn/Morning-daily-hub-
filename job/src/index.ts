@@ -58,7 +58,7 @@ async function main() {
   const readings = await attempt<{ items: Reading[]; fresh: number }>(
     "leituras",
     { items: [], fresh: 0 },
-    () => accumulateReadings(today, (exclude, max) => fetchReadings(7, exclude, max), process.env.FORCE_READINGS === "1"),
+    () => accumulateReadings(today, (exclude, max) => fetchReadings(14, exclude, max), process.env.FORCE_READINGS === "1"),
     sources,
   );
 
