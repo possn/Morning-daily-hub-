@@ -142,19 +142,44 @@ Deno.serve(async (req) => {
     return /permut/.test(n) || ignore.includes(n);
   };
 
+  // Diagnóstico: só contagens por calendário e motivo (nunca títulos nem locais, que podem ter dados de doentes).
+  const stats: Record<string, Record<string, number>> = {};
+  const count = (c: string | undefined, what: string) => {
+    const s = (stats[String(c || "(sem nome)").slice(0, 100)] ??= {});
+    s[what] = (s[what] ?? 0) + 1;
+  };
+
   const rows = [];
   const seen = new Set<string>();
   for (const e of raw.slice(0, 800)) {
-    if (skipCal(e.calendar)) continue;
+    count(e.calendar, "recebidos");
+    if (skipCal(e.calendar)) {
+      count(e.calendar, "calendario_ignorado");
+      continue;
+    }
     // Nunca guardar eventos de doentes (nº de processo, "NP 1234567"), venham de que calendário vierem.
-    if (/\bNP\s*[.:#-]?\s*\d{5,}/i.test(String(e.title ?? ""))) continue;
+    if (/\bNP\s*[.:#-]?\s*\d{5,}/i.test(String(e.title ?? ""))) {
+      count(e.calendar, "doente");
+      continue;
+    }
     const start = toIso(e.start);
     const end = toIso(e.end) ?? start;
     // Ignora marcadores sem texto ("*") e duplicados entre calendários (ex.: feriados em dois calendários).
-    if (!start || !end || !e.title || /^[\s*.\-–—·]*$/.test(String(e.title))) continue;
+    if (!start || !end) {
+      count(e.calendar, "data_invalida");
+      continue;
+    }
+    if (!e.title || /^[\s*.\-–—·]*$/.test(String(e.title))) {
+      count(e.calendar, "sem_titulo");
+      continue;
+    }
     const key = `${String(e.title).trim().toLowerCase()}|${start}`;
-    if (seen.has(key)) continue;
+    if (seen.has(key)) {
+      count(e.calendar, "duplicado");
+      continue;
+    }
     seen.add(key);
+    count(e.calendar, "guardados");
     rows.push({
       user_id: OWNER,
       uid: await sha(`${e.calendar ?? ""}|${e.title}|${start}`),
@@ -167,6 +192,8 @@ Deno.serve(async (req) => {
       synced_at: new Date().toISOString(),
     });
   }
+
+  console.log("ingest", JSON.stringify(stats));
 
   const from = toIso(body.from) ?? new Date(new Date().setHours(0, 0, 0, 0)).toISOString();
   const to = toIso(body.to) ?? new Date(Date.now() + 14 * 864e5).toISOString();
